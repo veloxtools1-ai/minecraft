@@ -3,297 +3,383 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>CorzClient Control Center</title>
+<title>CorzClient — Command Center</title>
 <style>
   :root {
-    --bg: #090c12;
-    --surface: #111622;
-    --surface-2: #171e2e;
-    --surface-3: #1e273b;
-    --border: #27324a;
-    --text: #eef2f9;
+    --bg: #05070c;
+    --glass: rgba(14, 18, 29, 0.78);
+    --glass-2: rgba(21, 27, 43, 0.72);
+    --glass-3: rgba(30, 39, 61, 0.85);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-hi: rgba(99, 102, 241, 0.55);
+    --text: #f1f5f9;
     --muted: #8b9bb8;
-    --accent: #3b82f6;
-    --accent-h: #2563eb;
-    --green: #22c55e;
+    --dim: #5c6b86;
+    --indigo: #6366f1;
+    --cyan: #06b6d4;
+    --green: #10b981;
     --amber: #f59e0b;
     --red: #ef4444;
     --purple: #a855f7;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
   * { box-sizing: border-box; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
+
   body {
     margin: 0;
-    background: var(--bg);
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(99,102,241,0.16), transparent 60%),
+      radial-gradient(700px 450px at 90% 110%, rgba(6,182,212,0.12), transparent 60%),
+      var(--bg);
     color: var(--text);
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: var(--sans);
     height: 100vh;
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
-  /* Top bar */
+
+  /* Header */
   .topbar {
+    height: 56px;
+    padding: 0 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 14px;
-    background: var(--surface);
+    background: rgba(9, 12, 20, 0.82);
+    backdrop-filter: blur(16px);
     border-bottom: 1px solid var(--border);
-    flex-wrap: wrap;
+    flex-shrink: 0;
   }
-  .topbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .logo {
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     font-weight: 800;
     font-size: 14px;
-    letter-spacing: 0.03em;
-    color: #fff;
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    padding-right: 10px;
-    border-right: 1px solid var(--border);
+    letter-spacing: 0.04em;
   }
-  .logo-badge {
-    background: linear-gradient(135deg, #3b82f6, #6366f1);
-    color: #fff;
-    font-size: 10px;
-    padding: 2px 6px;
-    border-radius: 5px;
-    font-weight: 700;
+  .brand-mark {
+    width: 28px; height: 28px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--indigo), var(--cyan));
+    display: grid; place-items: center;
+    box-shadow: 0 0 18px rgba(99,102,241,0.45);
+    font-size: 13px; color: #fff; font-weight: 900;
   }
-  .bot-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .bot-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 5px 10px;
-    border-radius: 8px;
-    background: var(--surface-2);
+  .bot-switcher {
+    display: flex; align-items: center; gap: 6px;
+    overflow-x: auto; max-width: 44vw; padding: 2px 0;
+  }
+  .bot-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 11px; border-radius: 999px;
+    background: rgba(255,255,255,0.04);
     border: 1px solid var(--border);
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    color: var(--muted);
-    transition: all .12s;
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    cursor: pointer; white-space: nowrap; transition: all .15s ease;
   }
-  .bot-pill:hover { border-color: var(--accent); color: var(--text); }
-  .bot-pill.active { background: #1a2847; border-color: var(--accent); color: #fff; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex-shrink: 0; }
-  .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
-  .dot.boot { background: var(--amber); }
-  .tag {
-    font-size: 10px;
-    padding: 1px 5px;
-    border-radius: 4px;
-    background: var(--surface-3);
-    color: var(--muted);
-    text-transform: uppercase;
+  .bot-chip:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+  .bot-chip.active {
+    background: linear-gradient(135deg, rgba(99,102,241,0.22), rgba(6,182,212,0.14));
+    border-color: var(--border-hi);
+    color: #fff;
+    box-shadow: 0 0 16px rgba(99,102,241,0.22);
   }
-  .tag.msa { background: rgba(59,130,246,.2); color: #93c5fd; }
-  .tag.cracked { background: rgba(168,85,247,.2); color: #d8b4fe; }
+  .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex-shrink: 0; }
+  .pulse.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
+  .pulse.boot { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
 
-  .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .stat-pill {
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 5px 9px;
-    font-size: 12px;
-    color: var(--muted);
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
+  .badge {
+    font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em;
+    padding: 2px 6px; border-radius: 999px; text-transform: uppercase;
+    background: rgba(255,255,255,0.08); color: var(--muted);
   }
-  .stat-pill b { color: var(--text); }
-  .stat-pill.clickable { cursor: pointer; }
-  .stat-pill.clickable:hover { border-color: var(--accent); }
+  .badge.msa { background: rgba(6,182,212,0.18); color: #67e8f9; }
+  .badge.cracked { background: rgba(168,85,247,0.2); color: #d8b4fe; }
 
+  .hud-group { display: flex; align-items: center; gap: 8px; }
+  .hud-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 10px; border-radius: 999px;
+    background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted);
+  }
+  .hud-pill b { color: var(--text); font-weight: 600; }
+  .hud-pill.clickable { cursor: pointer; }
+  .hud-pill.clickable:hover { border-color: var(--cyan); color: #fff; }
+
+  /* Buttons */
   .btn {
-    background: var(--surface-2);
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    background: rgba(255,255,255,0.05);
     color: var(--text);
     border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 7px 11px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-    user-select: none;
-    touch-action: manipulation;
-    transition: background .12s, border-color .12s, transform .05s;
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 12px; font-weight: 600;
+    cursor: pointer; user-select: none; touch-action: manipulation;
+    transition: all .14s ease;
   }
-  .btn:hover { border-color: var(--accent); background: var(--surface-3); }
-  .btn:active, .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(.97); }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .btn.primary:hover { background: var(--accent-h); }
-  .btn.green { background: #15803d; border-color: #16a34a; color: #fff; }
-  .btn.green:hover { background: #166534; }
-  .btn.danger { border-color: #7f1d1d; color: #fca5a5; }
-  .btn.danger:hover { background: #991b1b; color: #fff; }
-  .btn.sm { padding: 4px 8px; font-size: 11px; }
+  .btn:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.18); }
+  .btn:active, .btn.active {
+    background: linear-gradient(135deg, var(--indigo), #4f46e5);
+    border-color: var(--indigo); color: #fff; transform: scale(.97);
+  }
+  .btn.primary {
+    background: linear-gradient(135deg, var(--indigo), #4f46e5);
+    border-color: rgba(129,140,248,0.5); color: #fff;
+    box-shadow: 0 4px 14px rgba(99,102,241,0.3);
+  }
+  .btn.primary:hover { filter: brightness(1.1); }
+  .btn.green { background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45); color: #6ee7b7; }
+  .btn.green:hover { background: var(--green); color: #04130c; }
+  .btn.danger { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.35); color: #fca5a5; }
+  .btn.danger:hover { background: var(--red); color: #fff; }
+  .btn.sm { padding: 5px 9px; font-size: 11px; border-radius: 7px; }
 
-  /* Workspace Grid */
-  main {
+  /* Shell Layout */
+  .shell {
     flex: 1;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 440px;
+    grid-template-columns: 60px minmax(0, 1fr) 430px;
     min-height: 0;
   }
-  @media (max-width: 1020px) {
+  @media (max-width: 1080px) {
     body { height: auto; overflow: auto; }
-    main { grid-template-columns: 1fr; }
-    .viewport { height: 52vh; min-height: 320px; }
+    .shell { grid-template-columns: 1fr; }
+    .rail { flex-direction: row !important; height: 52px; border-right: 0 !important; border-bottom: 1px solid var(--border); justify-content: space-around; }
+    .stage { height: 52vh; min-height: 320px; }
   }
 
-  .viewport {
+  /* Left Icon Rail */
+  .rail {
+    background: rgba(8, 11, 18, 0.9);
+    border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
-    background: #04060a;
+    align-items: center;
+    padding: 10px 0;
+    gap: 6px;
+  }
+  .rail-btn {
+    width: 42px; height: 42px; border-radius: 11px;
+    display: grid; place-items: center;
+    color: var(--muted); cursor: pointer;
+    border: 1px solid transparent; transition: all .15s;
+    position: relative;
+  }
+  .rail-btn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+  .rail-btn.active {
+    color: #fff;
+    background: linear-gradient(135deg, rgba(99,102,241,0.28), rgba(6,182,212,0.16));
+    border-color: var(--border-hi);
+    box-shadow: 0 0 16px rgba(99,102,241,0.25);
+  }
+  .rail-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Center Live Stage */
+  .stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: #020306;
     border-right: 1px solid var(--border);
     min-height: 0;
   }
-  .viewport-bar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 6px 12px;
-    background: #0d121d;
+  .stage-bar {
+    height: 42px;
+    padding: 0 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(11, 15, 25, 0.85);
     border-bottom: 1px solid var(--border);
-    font-size: 12px;
-    color: var(--muted);
-    gap: 8px;
-    flex-wrap: wrap;
+    font-size: 12px; color: var(--muted);
   }
-  #vncFrame { flex: 1; width: 100%; height: 100%; border: 0; background: #000; }
+  .stage-body { position: relative; flex: 1; min-height: 0; background: #000; }
+  #vncFrame { width: 100%; height: 100%; border: 0; display: block; background: #000; }
 
-  .dock {
-    background: var(--surface);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .tabs {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    background: #0d121d;
-    border-bottom: 1px solid var(--border);
-  }
-  .tab {
-    padding: 10px 4px;
-    text-align: center;
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--muted);
-    cursor: pointer;
-    border-bottom: 2px solid transparent;
-  }
-  .tab:hover { color: var(--text); }
-  .tab.active { color: #fff; border-bottom-color: var(--accent); background: var(--surface); }
+  /* Smart Live Boot / Crash Overlay (never leaves user staring at mysterious black screen) */
 
-  .pane {
-    flex: 1;
-    overflow-y: auto;
-    padding: 12px;
+  .shell.collapsed { grid-template-columns: 60px minmax(0, 1fr) 0px; }
+  .shell.collapsed .inspector { display: none; }
+  #playCaptureLayer {
+    position: absolute; inset: 0; z-index: 8;
+    display: none; cursor: crosshair; background: transparent;
+  }
+  #playCaptureLayer.active { display: block; }
+  #playHudBanner {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    z-index: 9; display: none; align-items: center; gap: 10px;
+    padding: 6px 14px; border-radius: 999px;
+    background: rgba(9, 12, 20, 0.82); backdrop-filter: blur(12px);
+    border: 1px solid rgba(6, 182, 212, 0.55);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    font-size: 11.5px; color: #e2e8f0; pointer-events: none;
+  }
+  #playHudBanner.show { display: inline-flex; }
+
+  #stageOverlay {
+    position: absolute; inset: 0;
+    background: rgba(5, 7, 12, 0.86);
+    backdrop-filter: blur(10px);
     display: none;
     flex-direction: column;
-    gap: 10px;
-  }
-  .pane.active { display: flex; }
-
-  .card {
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 11px;
-  }
-  .card h4 {
-    margin: 0 0 9px 0;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: .06em;
-    color: var(--muted);
-    display: flex;
-    justify-content: space-between;
     align-items: center;
+    justify-content: center;
+    padding: 24px;
+    z-index: 10;
   }
-  .row { display: flex; gap: 6px; align-items: center; }
-  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
-
-  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
-  .field label { font-size: 11px; color: var(--muted); font-weight: 600; }
-  input[type="text"], input[type="password"], input[type="number"], select {
-    width: 100%;
-    background: #0a0e17;
-    color: var(--text);
+  #stageOverlay.show { display: flex; }
+  .overlay-card {
+    width: 100%; max-width: 580px;
+    background: var(--glass);
     border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 7px 9px;
-    font-size: 12.5px;
-    outline: none;
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.6);
   }
-  input:focus, select:focus { border-color: var(--accent); }
-
-  .bot-item {
-    background: #0b101b;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 9px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .bot-item.selected { border-color: var(--accent); }
-
-  .dpad {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 6px;
-    max-width: 240px;
-    margin: 0 auto;
-  }
-  .dpad .btn { padding: 13px 6px; font-size: 13px; }
-  .hotbar { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
-  .hotbar .btn { padding: 7px 0; text-align: center; }
-
-  .terminal {
-    background: #06090f;
+  .overlay-log {
+    margin-top: 10px;
+    background: #04060a;
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 10px;
     font-family: var(--mono);
-    font-size: 11.5px;
-    line-height: 1.45;
-    min-height: 200px;
-    max-height: 320px;
+    font-size: 11px;
+    color: #94a3b8;
+    max-height: 170px;
     overflow-y: auto;
     white-space: pre-wrap;
     word-break: break-word;
   }
-  .c-cmd { color: #93c5fd; }
-  .c-ok { color: #86efac; }
-  .c-err { color: #fca5a5; }
+
+  /* Right Inspector Drawer */
+  .inspector {
+    background: var(--glass);
+    backdrop-filter: blur(18px);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .inspector-head {
+    height: 42px;
+    padding: 0 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .pane {
+    flex: 1; overflow-y: auto; padding: 14px;
+    display: none; flex-direction: column; gap: 12px;
+  }
+  .pane.active { display: flex; }
+
+  .card {
+    background: var(--glass-2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  .card-title {
+    margin: 0 0 10px 0;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--muted);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+
+  .row { display: flex; align-items: center; gap: 6px; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .field label { font-size: 11px; font-weight: 600; color: var(--muted); }
+  input[type="text"], input[type="password"], input[type="number"], select {
+    width: 100%;
+    background: rgba(5, 8, 15, 0.85);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 12.5px;
+    outline: none;
+    transition: border-color .15s;
+  }
+  input:focus, select:focus { border-color: var(--indigo); }
+
+  .bot-card {
+    background: rgba(6, 9, 16, 0.72);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 11px;
+    display: flex; flex-direction: column; gap: 7px;
+    transition: border-color .15s;
+  }
+  .bot-card.selected { border-color: var(--border-hi); background: rgba(99,102,241,0.08); }
+
+  .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; max-width: 240px; margin: 0 auto; }
+  .dpad .btn { padding: 14px 6px; font-size: 13px; border-radius: 10px; }
+  .hotbar { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+  .hotbar .btn { padding: 8px 0; font-family: var(--mono); }
+
+  .terminal {
+    background: #04060a;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    min-height: 220px;
+    max-height: 360px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .c-cmd { color: #818cf8; }
+  .c-ok { color: #34d399; }
+  .c-err { color: #f87171; }
   .c-dim { color: #94a3b8; }
 
-  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
-  .chip-wrap { display: inline-flex; align-items: center; background: #0b101b; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
-  .chip-wrap button { border: 0; border-radius: 0; background: transparent; padding: 5px 8px; }
-  .chip-wrap .chip-x { color: var(--muted); padding: 5px 6px; border-left: 1px solid var(--border); }
-  .chip-wrap .chip-x:hover { color: var(--red); background: rgba(239,68,68,.15); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip-wrap {
+    display: inline-flex; align-items: center;
+    background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden;
+  }
+  .chip-wrap button { border: 0; border-radius: 0; background: transparent; padding: 5px 9px; }
+  .chip-wrap .chip-x { color: var(--dim); padding: 5px 7px; border-left: 1px solid var(--border); }
+  .chip-wrap .chip-x:hover { color: var(--red); background: rgba(239,68,68,0.16); }
 
-  .progress-track { width: 100%; height: 7px; background: #0a0e17; border-radius: 99px; overflow: hidden; display: none; margin-top: 8px; }
-  .progress-bar { height: 100%; width: 0%; background: var(--accent); transition: width .12s; }
+  .dropzone {
+    border: 1.5px dashed rgba(99,102,241,0.45);
+    border-radius: 10px;
+    padding: 16px;
+    text-align: center;
+    background: rgba(99,102,241,0.05);
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .dropzone:hover { background: rgba(99,102,241,0.12); border-color: var(--indigo); }
+  .progress-track { width: 100%; height: 6px; background: rgba(255,255,255,0.06); border-radius: 99px; overflow: hidden; display: none; margin-top: 10px; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--indigo), var(--cyan)); transition: width .12s; }
 
   #loginGate {
-    position: fixed; inset: 0; background: rgba(6, 9, 15, 0.96);
+    position: fixed; inset: 0;
+    background: rgba(4, 6, 11, 0.94); backdrop-filter: blur(16px);
     display: none; align-items: center; justify-content: center; z-index: 999;
   }
   #loginGate.show { display: flex; }
   .login-box {
-    background: var(--surface); border: 1px solid var(--border);
-    border-radius: 12px; padding: 24px; width: 350px; max-width: 92vw;
+    background: var(--glass); border: 1px solid var(--border);
+    border-radius: 16px; padding: 26px; width: 360px; max-width: 92vw;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.65);
   }
 </style>
 </head>
@@ -301,103 +387,157 @@
 
 <div id="loginGate">
   <div class="login-box">
-    <h3 style="margin:0 0 6px 0;">CorzClient Control Center</h3>
-    <p style="margin:0 0 14px 0;font-size:12.5px;color:var(--muted);">Enter your <code>PANEL_PASSWORD</code> to unlock live bots &amp; controls.</p>
-    <div class="field">
-      <input id="loginPassword" type="password" placeholder="Password" onkeydown="if(event.key==='Enter') doLogin()" />
+    <div class="brand" style="margin-bottom:10px;">
+      <div class="brand-mark">C</div>
+      <span>CORZCLIENT COMMAND</span>
     </div>
-    <button class="btn primary" style="width:100%;padding:9px;" onclick="doLogin()">Unlock Panel</button>
+    <p style="margin:0 0 16px 0;font-size:12.5px;color:var(--muted);">Enter your panel password to unlock your live bot fleet.</p>
+    <div class="field">
+      <input id="loginPassword" type="password" placeholder="PANEL_PASSWORD" onkeydown="if(event.key==='Enter') doLogin()" />
+    </div>
+    <button class="btn primary" style="width:100%;padding:10px;" onclick="doLogin()">Unlock Control Center</button>
     <div id="loginErr" style="color:var(--red);font-size:12px;margin-top:8px;"></div>
   </div>
 </div>
 
 <header class="topbar">
-  <div class="topbar-left">
-    <div class="logo">CORZCLIENT <span class="logo-badge">2.0.1</span></div>
-    <div id="botStrip" class="bot-strip"></div>
-    <button class="btn sm primary" onclick="openNewBotForm()">+ Add Bot</button>
+  <div class="row" style="gap:14px;">
+    <div class="brand">
+      <div class="brand-mark">C</div>
+      <span>CORZ<span style="color:var(--cyan);">CLIENT</span></span>
+    </div>
+    <div id="botStrip" class="bot-switcher"></div>
+    <button class="btn sm primary" onclick="openNewBotForm()">+ New Instance</button>
   </div>
-  <div class="topbar-right">
-    <span class="stat-pill">RAM: <b id="pillMem">—</b></span>
-    <span class="stat-pill">Proxy: <b id="pillProxy">—</b></span>
-    <span class="stat-pill clickable" onclick="quickPing()" title="Measure real server ping">Ping: <b id="pillPing">Test</b></span>
+  <div class="hud-group">
+    <span class="hud-pill">RAM <b id="pillMem">—</b></span>
+    <span class="hud-pill">Proxy <b id="pillProxy">—</b></span>
+    <span class="hud-pill clickable" onclick="quickPing()" title="Measure real server ping">Ping <b id="pillPing">Test</b></span>
     <button class="btn sm green" onclick="activeBotPower('start')">Start</button>
     <button class="btn sm" onclick="activeBotPower('restart')">Restart</button>
     <button class="btn sm danger" onclick="activeBotPower('stop')">Stop</button>
   </div>
 </header>
 
-<main>
-  <section class="viewport">
-    <div class="viewport-bar">
-      <div class="row">
+<div class="shell">
+  <!-- LEFT ICON RAIL -->
+  <nav class="rail">
+    <div class="rail-btn active" data-tab="bots" title="Bot Fleet & Instances" onclick="switchTab('bots', this)">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4"/></svg>
+    </div>
+    <div class="rail-btn" data-tab="move" title="Movement & Camera Controls" onclick="switchTab('move', this)">
+      <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>
+    </div>
+    <div class="rail-btn" data-tab="cmd" title="Commands & Custom Macros" onclick="switchTab('cmd', this)">
+      <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+    </div>
+    <div class="rail-btn" data-tab="proxy" title="SOCKS5 Proxy Manager" onclick="switchTab('proxy', this)">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+    </div>
+    <div class="rail-btn" data-tab="files" title="Shared Mods & Schematics" onclick="switchTab('files', this)">
+      <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+    </div>
+    <div class="rail-btn" data-tab="logs" title="Live Client Console & Logs" onclick="switchTab('logs', this)">
+      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+    </div>
+  </nav>
+
+  <!-- CENTER LIVE STAGE -->
+  <section class="stage">
+    <div class="stage-bar">
+      <div class="row" style="gap:10px;">
+        <span id="vpDot" class="pulse"></span>
         <b id="vpBotName" style="color:#fff;">—</b>
-        <span id="vpMeta">Loading...</span>
+        <span id="vpMeta">Connecting...</span>
       </div>
       <div class="row">
-        <button class="btn sm" onclick="reloadVnc()">Reload Screen</button>
-        <button class="btn sm" onclick="toggleFullScreen()">Fullscreen</button>
+        <button class="btn sm primary" id="btnPlayMode" onclick="enterPlayMode()" title="Lock mouse & sync all keyboard/mouse inputs like real Minecraft (Alt+P)">Play Mode (Lock Mouse)</button>
+        <select id="mouseSens" title="Mouse Sensitivity" style="width:auto;padding:4px 6px;font-size:11px;">
+          <option value="0.6">0.6x</option>
+          <option value="1.0" selected>1.0x</option>
+          <option value="1.5">1.5x</option>
+          <option value="2.2">2.2x</option>
+        </select>
+        <button class="btn sm" onclick="reloadVnc()">Reload</button>
+        <button class="btn sm" id="btnToggleDock" onclick="toggleDock()">Full Screen</button>
+        <button class="btn sm" onclick="toggleFullScreen()">Browser FS</button>
       </div>
     </div>
-    <iframe id="vncFrame" src="about:blank" allowfullscreen></iframe>
+    <div class="stage-body">
+      <iframe id="vncFrame" src="about:blank" allowfullscreen></iframe>
+      <div id="playCaptureLayer" tabindex="0"></div>
+      <div id="playHudBanner">
+        <span class="pulse on"></span>
+        <b>NATIVE PLAY MODE</b>
+        <span style="color:var(--muted);">Mouse + Keyboard Synced • Press <b style="color:#fff;">ESC</b> to unlock</span>
+      </div>
+      <div id="stageOverlay">
+        <div class="overlay-card">
+          <div class="row-between">
+            <b id="ovTitle" style="font-size:14px;">Minecraft Instance Status</b>
+            <div class="row">
+              <button class="btn sm green" onclick="activeBotPower('start')">Start</button>
+              <button class="btn sm" onclick="activeBotPower('restart')">Restart</button>
+              <button class="btn sm" onclick="dismissOverlay()">Show VNC</button>
+            </div>
+          </div>
+          <div id="ovSub" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+          <div id="ovLog" class="overlay-log">Waiting for client stdout...</div>
+        </div>
+      </div>
+    </div>
   </section>
 
-  <aside class="dock">
-    <div class="tabs">
-      <div class="tab active" data-tab="bots" onclick="switchTab('bots', this)">Bots</div>
-      <div class="tab" data-tab="move" onclick="switchTab('move', this)">Move</div>
-      <div class="tab" data-tab="cmd" onclick="switchTab('cmd', this)">Cmds</div>
-      <div class="tab" data-tab="proxy" onclick="switchTab('proxy', this)">Proxy</div>
-      <div class="tab" data-tab="files" onclick="switchTab('files', this)">Files</div>
-      <div class="tab" data-tab="logs" onclick="switchTab('logs', this)">Logs</div>
+  <!-- RIGHT INSPECTOR -->
+  <aside class="inspector">
+    <div class="inspector-head">
+      <span id="inspectorTitle">Bot Fleet</span>
+      <span id="inspectorSub" style="font-weight:500;text-transform:none;color:var(--dim);">Multi-Instance</span>
     </div>
 
-    <!-- BOTS TAB -->
+    <!-- BOTS PANE -->
     <div id="pane-bots" class="pane active">
       <div class="card">
-        <h4>Active Instances <span id="botCountLabel">0</span></h4>
+        <div class="card-title"><span>Instances</span><span id="botCountLabel">0</span></div>
         <div id="botsList" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
 
       <div class="card" id="botFormCard">
-        <h4 id="botFormTitle">Launch New Bot Instance <button class="btn sm" onclick="resetBotForm()">Clear</button></h4>
+        <div class="card-title">
+          <span id="botFormTitle">Launch New Bot Instance</span>
+          <button class="btn sm" onclick="resetBotForm()">Clear</button>
+        </div>
         <input type="hidden" id="bfEditId" value="" />
         <div class="grid-2">
           <div class="field">
-            <label>Account Type</label>
+            <label>Account Mode</label>
             <select id="bfAccMode" onchange="toggleAccFields()">
               <option value="msa">Premium (Access Token)</option>
               <option value="cracked">Cracked / Offline</option>
             </select>
           </div>
           <div class="field">
-            <label>Minecraft Username</label>
+            <label>Username</label>
             <input id="bfUser" type="text" placeholder="BotIGN" />
           </div>
         </div>
         <div id="msaFields">
           <div class="field">
-            <label>UUID (32-char)</label>
+            <label>UUID</label>
             <input id="bfUuid" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
           </div>
           <div class="field">
             <label>MSA Access Token</label>
-            <input id="bfToken" type="password" placeholder="Paste access token (leave blank on edit to keep)" />
+            <input id="bfToken" type="password" placeholder="Paste token (blank on edit = keep)" />
           </div>
         </div>
         <div class="grid-2">
-          <div class="field">
-            <label>Server Host</label>
-            <input id="bfSrvHost" type="text" value="donutsmp.net" />
-          </div>
-          <div class="field">
-            <label>Server Port</label>
-            <input id="bfSrvPort" type="number" value="25565" />
-          </div>
+          <div class="field"><label>Server Host</label><input id="bfSrvHost" type="text" value="donutsmp.net" /></div>
+          <div class="field"><label>Port</label><input id="bfSrvPort" type="number" value="25565" /></div>
         </div>
         <div class="field">
           <label>SOCKS5 Proxy (host:port:user:pass — optional)</label>
-          <input id="bfProxy" type="password" placeholder="Leave blank for Direct or to keep existing" />
+          <input id="bfProxy" type="password" placeholder="Leave blank for Direct or keep saved" />
         </div>
         <div class="grid-3">
           <div class="field">
@@ -411,6 +551,7 @@
           <div class="field">
             <label>JVM RAM</label>
             <select id="bfXmx">
+              <option value="1G">1 GB</option>
               <option value="1536M">1.5 GB</option>
               <option value="2G" selected>2 GB</option>
               <option value="3G">3 GB</option>
@@ -419,39 +560,36 @@
             </select>
           </div>
           <div class="field">
-            <label>Max FPS / RD</label>
+            <label>FPS / RD</label>
             <select id="bfPerf">
-              <option value="15,4">15 FPS / RD 4</option>
-              <option value="20,6" selected>20 FPS / RD 6</option>
-              <option value="30,8">30 FPS / RD 8</option>
+              <option value="15,4">15 / RD 4</option>
+              <option value="20,6" selected>20 / RD 6</option>
+              <option value="30,8">30 / RD 8</option>
             </select>
           </div>
         </div>
-        <div class="row" style="margin-top:6px;">
-          <button class="btn primary" style="flex:1;" onclick="submitBotForm()">Save &amp; Launch Bot</button>
-        </div>
-        <div id="bfMsg" style="margin-top:8px;font-size:12px;font-family:var(--mono);color:var(--muted);"></div>
+        <button class="btn primary" style="width:100%;padding:9px;margin-top:4px;" onclick="submitBotForm()">Save &amp; Launch Bot</button>
+        <div id="bfMsg" style="margin-top:8px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
       </div>
     </div>
 
-    <!-- MOVE TAB -->
+    <!-- MOVE PANE -->
     <div id="pane-move" class="pane">
       <div class="card">
-        <h4>Movement (Hold to Walk)
+        <div class="card-title">
+          <span>Movement</span>
           <div class="row">
-            <button class="btn sm" id="btnKbdCapture" onclick="toggleKbdCapture()">Keyboard: OFF</button>
-            <button class="btn sm danger" onclick="moveAct({action:'release_all'})">Release All</button>
+            <button class="btn sm" id="btnKbdCapture" onclick="toggleKbdCapture()">KBD: OFF</button>
+            <button class="btn sm danger" onclick="moveAct({action:'release_all'})">Release</button>
           </div>
-        </h4>
+        </div>
         <div class="dpad">
-          <div></div>
-          <button class="btn hold-key" data-key="w">W ↑</button>
-          <div></div>
+          <div></div><button class="btn hold-key" data-key="w">W ↑</button><div></div>
           <button class="btn hold-key" data-key="a">A ←</button>
           <button class="btn hold-key" data-key="s">S ↓</button>
           <button class="btn hold-key" data-key="d">D →</button>
         </div>
-        <div class="grid-3" style="margin-top:8px;">
+        <div class="grid-3" style="margin-top:9px;">
           <button class="btn hold-key" data-key="space">Jump</button>
           <button class="btn" id="btnSneak" onclick="toggleHold('shift', this)">Sneak</button>
           <button class="btn" id="btnSprint" onclick="toggleHold('ctrl', this)">Sprint</button>
@@ -459,37 +597,32 @@
       </div>
 
       <div class="card">
-        <h4>Camera Look
-          <select id="lookStep" style="width:auto;padding:2px 6px;font-size:11px;">
+        <div class="card-title">
+          <span>Camera Look</span>
+          <select id="lookStep" style="width:auto;padding:3px 7px;font-size:11px;">
             <option value="45">Fine</option>
             <option value="110" selected>Normal</option>
             <option value="220">Fast</option>
           </select>
-        </h4>
+        </div>
         <div class="dpad">
-          <div></div>
-          <button class="btn" onclick="look(0, -1)">Look ↑</button>
-          <div></div>
-          <button class="btn" onclick="look(-1, 0)">Turn ←</button>
-          <button class="btn" onclick="look(0, 1)">Look ↓</button>
-          <button class="btn" onclick="look(1, 0)">Turn →</button>
+          <div></div><button class="btn" onclick="look(0,-1)">Look ↑</button><div></div>
+          <button class="btn" onclick="look(-1,0)">Turn ←</button>
+          <button class="btn" onclick="look(0,1)">Look ↓</button>
+          <button class="btn" onclick="look(1,0)">Turn →</button>
         </div>
       </div>
 
       <div class="card">
-        <h4>Mouse &amp; Menus</h4>
-        <div class="grid-3">
+        <div class="card-title"><span>Actions &amp; Hotbar</span></div>
+        <div class="grid-3" style="margin-bottom:9px;">
           <button class="btn" onclick="moveAct({action:'click',button:'left'})">Left Click</button>
           <button class="btn" onclick="moveAct({action:'click',button:'right'})">Right Click</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'e'})">Inventory (E)</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'esc'})">Esc / Close</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'q'})">Drop (Q)</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'f'})">Offhand (F)</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'e'})">Inventory</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'esc'})">Esc</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'q'})">Drop</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'f'})">Offhand</button>
         </div>
-      </div>
-
-      <div class="card">
-        <h4>Hotbar Slot</h4>
         <div class="hotbar">
           <button class="btn" onclick="moveAct({action:'tap',key:'1'})">1</button>
           <button class="btn" onclick="moveAct({action:'tap',key:'2'})">2</button>
@@ -504,22 +637,20 @@
       </div>
     </div>
 
-    <!-- COMMANDS TAB -->
+    <!-- COMMANDS PANE -->
     <div id="pane-cmd" class="pane">
       <div class="card">
-        <h4>Custom Command Buttons</h4>
+        <div class="card-title"><span>Saved Macro Buttons</span></div>
         <div id="macroChips" class="chips" style="margin-bottom:8px;"></div>
         <div class="row">
-          <input id="newMacroLabel" type="text" placeholder="Label (e.g. Spawn)" style="max-width:120px;" />
-          <input id="newMacroCmd" type="text" placeholder="/command (e.g. /spawn)" />
-          <button class="btn sm primary" onclick="addMacro()">+ Save</button>
+          <input id="newMacroLabel" type="text" placeholder="Label" style="max-width:110px;" />
+          <input id="newMacroCmd" type="text" placeholder="/command" />
+          <button class="btn sm primary" onclick="addMacro()">Save</button>
         </div>
       </div>
-
-      <div id="cmdOutput" class="terminal">Ready. Built-ins: /ping, /proxy, /status, /bots, /restart, /help — or type any in-game /command.</div>
-
+      <div id="cmdOutput" class="terminal">Ready. Built-ins: /ping, /proxy, /status, /bots, /restart, /help — or any in-game /command.</div>
       <div class="row">
-        <input id="cmdInput" type="text" placeholder="/ping or /home 1 or chat message..." onkeydown="if(event.key==='Enter') sendCmdInput()" />
+        <input id="cmdInput" type="text" placeholder="Type /ping, /home 1, or chat..." onkeydown="if(event.key==='Enter') sendCmdInput()" />
         <button class="btn primary" onclick="sendCmdInput()">Send</button>
       </div>
       <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;">
@@ -528,19 +659,19 @@
       </label>
     </div>
 
-    <!-- PROXY TAB -->
+    <!-- PROXY PANE -->
     <div id="pane-proxy" class="pane">
       <div class="card">
-        <h4>Per-Bot Proxy &amp; Server (<span id="pxBotLabel">—</span>)</h4>
+        <div class="card-title"><span>SOCKS5 &amp; Target</span><span id="pxBotLabel">—</span></div>
         <div class="field">
           <label style="display:flex;align-items:center;gap:8px;color:var(--text);">
             <input id="pxEnabled" type="checkbox" style="width:auto;" />
-            Enable SOCKS5 Proxy Tunnel
+            Route this bot through SOCKS5 Proxy
           </label>
         </div>
         <div class="field">
           <label>Quick Paste (host:port:user:pass)</label>
-          <input id="pxString" type="password" placeholder="host:port:user:pass (blank = keep saved)" />
+          <input id="pxString" type="password" placeholder="host:port:user:pass" />
         </div>
         <div class="grid-2">
           <div class="field"><label>Proxy Host</label><input id="pxHost" type="text" /></div>
@@ -549,75 +680,86 @@
         <div class="field"><label>Proxy Username</label><input id="pxUser" type="text" /></div>
         <div class="grid-2">
           <div class="field"><label>Server Host</label><input id="srvHost" type="text" /></div>
-          <div class="field"><label>Server Port</label><input id="srvPort" type="number" /></div>
+          <div class="field"><label>Port</label><input id="srvPort" type="number" /></div>
         </div>
-        <div class="row" style="flex-wrap:wrap;margin-top:6px;">
+        <div class="row" style="margin-top:6px;">
           <button class="btn" onclick="testProxy()">Test &amp; Ping</button>
           <button class="btn primary" onclick="saveProxy(false)">Save</button>
           <button class="btn green" onclick="saveProxy(true)">Save &amp; Reconnect</button>
         </div>
-        <div id="proxyMsg" style="margin-top:9px;font-size:12px;font-family:var(--mono);color:var(--muted);"></div>
+        <div id="proxyMsg" style="margin-top:9px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
       </div>
     </div>
 
-    <!-- FILES TAB -->
+    <!-- FILES PANE -->
     <div id="pane-files" class="pane">
       <div class="card">
-        <h4>Upload Shared Mod (.jar) or Schematic</h4>
+        <div class="card-title"><span>Upload Shared Mods &amp; Schematics</span></div>
         <div class="field">
-          <label>Destination (shared across all bots)</label>
           <select id="uploadKind">
-            <option value="mods">mods/ (.jar)</option>
+            <option value="mods">mods/ (.jar — Fabric Mods)</option>
             <option value="schematics">schematics/ (.litematic, .schem)</option>
           </select>
         </div>
-        <div class="field">
-          <input id="uploadFile" type="file" accept=".jar,.litematic,.schem,.schematic,.nbt" />
+        <div class="dropzone" onclick="document.getElementById('uploadFile').click()">
+          <div style="font-size:12.5px;font-weight:600;">Click to choose .jar or .litematic</div>
+          <div id="chosenName" style="font-size:11px;color:var(--muted);margin-top:4px;">Shared automatically across all bot instances</div>
+          <input id="uploadFile" type="file" accept=".jar,.litematic,.schem,.schematic,.nbt" style="display:none;" onchange="document.getElementById('chosenName').textContent = this.files[0]?.name || 'No file chosen'" />
         </div>
-        <div class="row">
-          <button class="btn primary" onclick="uploadManagedFile()">Upload File</button>
+        <div class="row" style="margin-top:10px;">
+          <button class="btn primary" style="flex:1;" onclick="uploadManagedFile()">Upload Now</button>
           <button class="btn" onclick="loadFiles()">Refresh</button>
         </div>
         <div id="uploadTrack" class="progress-track"><div id="uploadBar" class="progress-bar"></div></div>
-        <div id="uploadMsg" style="margin-top:8px;font-size:12px;font-family:var(--mono);color:var(--muted);"></div>
+        <div id="uploadMsg" style="margin-top:8px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
       </div>
       <div class="card">
-        <h4>Installed Mods (Restart bots to load new .jar)</h4>
+        <div class="card-title"><span>Installed Mods</span></div>
         <div id="modsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
       </div>
       <div class="card">
-        <h4>Schematics</h4>
+        <div class="card-title"><span>Schematics</span></div>
         <div id="schematicsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
       </div>
     </div>
 
-    <!-- LOGS TAB -->
+    <!-- LOGS PANE -->
     <div id="pane-logs" class="pane">
       <div class="row-between">
         <select id="logSource" onchange="fetchLogs()" style="width:auto;">
-          <option value="chat">In-Game Chat</option>
-          <option value="latest">Minecraft latest.log</option>
-          <option value="placement">AutoBuilder Forensic</option>
+          <option value="all" selected>Live Console (All)</option>
           <option value="stdout">JVM stdout.log</option>
+          <option value="latest">Minecraft latest.log</option>
+          <option value="chat">In-Game Chat Only</option>
+          <option value="placement">AutoBuilder Forensic</option>
         </select>
         <div class="row">
           <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:4px;">
-            <input id="autoLogs" type="checkbox" checked style="width:auto;" /> Auto
+            <input id="autoLogs" type="checkbox" checked style="width:auto;" /> Live
           </label>
           <button class="btn sm" onclick="fetchLogs()">Refresh</button>
         </div>
       </div>
-      <div id="logBox" class="terminal" style="flex:1;max-height:none;">Loading logs...</div>
+      <div id="logBox" class="terminal" style="flex:1;max-height:none;">Loading live console...</div>
     </div>
   </aside>
-</main>
+</div>
 
 <script>
 let bots = [];
 let activeBotId = null;
 let macros = [];
 let kbdCapture = false;
+let overlayDismissed = false;
 const heldToggles = { shift: false, ctrl: false };
+const tabTitles = {
+  bots: ['Bot Fleet', 'Multi-Instance'],
+  move: ['Live Controls', 'WASD & Camera'],
+  cmd: ['Terminal & Macros', 'Custom Commands'],
+  proxy: ['Proxy Manager', 'SOCKS5 Tunnel'],
+  files: ['Shared Files', 'Mods & Schematics'],
+  logs: ['Live Console', 'Client Logs'],
+};
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -661,12 +803,12 @@ async function bootPanel() {
   await refreshBots(true);
   loadMacros();
   loadFiles();
-  setInterval(() => refreshBots(false), 4500);
+  setInterval(() => refreshBots(false), 3500);
   setInterval(() => {
     if (document.getElementById('autoLogs').checked && document.getElementById('pane-logs').classList.contains('active')) {
       fetchLogs();
     }
-  }, 3000);
+  }, 2500);
 }
 
 function getActiveBot() {
@@ -698,6 +840,7 @@ async function refreshBots(initial = false) {
 function selectBot(botId, forceReloadScreen = false) {
   const changed = activeBotId !== botId;
   activeBotId = botId;
+  if (changed) overlayDismissed = false;
   renderTopStrip();
   renderBotsList();
   updateActiveHeader();
@@ -713,22 +856,44 @@ function renderTopStrip() {
   strip.innerHTML = '';
   for (const b of bots) {
     const el = document.createElement('div');
-    el.className = 'bot-pill' + (b.id === activeBotId ? ' active' : '');
-    const dotCls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
-    el.innerHTML = `<span class="dot ${dotCls}"></span><span>${b.username}</span><span class="tag ${b.account_mode}">${b.account_mode}</span>`;
+    el.className = 'bot-chip' + (b.id === activeBotId ? ' active' : '');
+    const cls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
+    el.innerHTML = `<span class="pulse ${cls}"></span><span>${b.username}</span><span class="badge ${b.account_mode}">${b.account_mode}</span>`;
     el.onclick = () => selectBot(b.id);
     strip.appendChild(el);
   }
 }
 
-function updateActiveHeader() {
+async function updateActiveHeader() {
   const b = getActiveBot();
   if (!b) return;
-  document.getElementById('vpBotName').textContent = `${b.username} (${b.id})`;
-  document.getElementById('vpMeta').textContent = `${b.display} • ${b.account_mode === 'msa' ? 'Premium MSA' : 'Cracked/Offline'} • ${b.mc_running ? b.rss_mb + ' MB' : (b.running ? 'Booting...' : 'Stopped')}`;
+  const cls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
+  document.getElementById('vpDot').className = 'pulse ' + cls;
+  document.getElementById('vpBotName').textContent = `${b.username}`;
+  document.getElementById('vpMeta').textContent = `${b.display} • ${b.account_mode === 'msa' ? 'Premium' : 'Cracked'} • ${b.mc_running ? b.rss_mb + ' MB' : (b.running ? 'Restarting...' : 'Stopped')}`;
   document.getElementById('pillProxy').textContent = b.proxy.enabled ? `${b.proxy.proxy_host}:${b.proxy.proxy_port}` : 'Direct';
   document.getElementById('pillPing').textContent = b.last_ping?.ok ? `${b.last_ping.ping_ms} ms` : 'Test';
   document.getElementById('pxBotLabel').textContent = b.username;
+
+  const ov = document.getElementById('stageOverlay');
+  if (!b.mc_running && !overlayDismissed) {
+    ov.classList.add('show');
+    document.getElementById('ovTitle').textContent = b.running
+      ? `${b.username} — Minecraft Exited / Restarting`
+      : `${b.username} — Instance Stopped`;
+    document.getElementById('ovSub').textContent = b.last_error || (b.running ? 'Waiting for JVM boot...' : 'Click Start to launch Minecraft.');
+    try {
+      const l = await api(`/api/logs?bot_id=${encodeURIComponent(b.id)}&source=all&lines=18`);
+      document.getElementById('ovLog').textContent = l.lines?.length ? l.lines.join('\n') : '(no client output yet — click Start or wait 5s)';
+    } catch (_) {}
+  } else {
+    ov.classList.remove('show');
+  }
+}
+
+function dismissOverlay() {
+  overlayDismissed = true;
+  document.getElementById('stageOverlay').classList.remove('show');
 }
 
 function renderBotsList() {
@@ -737,28 +902,29 @@ function renderBotsList() {
   box.innerHTML = '';
   for (const b of bots) {
     const div = document.createElement('div');
-    div.className = 'bot-item' + (b.id === activeBotId ? ' selected' : '');
-    const dotCls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
-    const statusTxt = b.mc_running ? `ONLINE (${b.rss_mb} MB / ${b.jvm_xmx})` : (b.running ? 'BOOTING...' : 'STOPPED');
+    div.className = 'bot-card' + (b.id === activeBotId ? ' selected' : '');
+    const cls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
+    const statusTxt = b.mc_running ? `ONLINE • ${b.rss_mb} MB` : (b.running ? 'BOOT / CRASHED' : 'STOPPED');
     const pxTxt = b.proxy.enabled ? `${b.proxy.proxy_host}:${b.proxy.proxy_port}` : 'Direct';
     div.innerHTML = `
       <div class="row-between">
         <div class="row" style="cursor:pointer;" onclick="selectBot('${b.id}')">
-          <span class="dot ${dotCls}"></span>
+          <span class="pulse ${cls}"></span>
           <b>${b.username}</b>
-          <span class="tag ${b.account_mode}">${b.account_mode}</span>
-          ${b.role ? `<span class="tag">${b.role}</span>` : ''}
+          <span class="badge ${b.account_mode}">${b.account_mode}</span>
+          ${b.role ? `<span class="badge">${b.role}</span>` : ''}
         </div>
         <span style="font-size:11px;color:var(--muted);">${statusTxt}</span>
       </div>
-      <div style="font-size:11px;color:var(--muted);">${b.proxy.server_host}:${b.proxy.server_port} • Proxy: ${pxTxt}</div>
+      <div style="font-size:11px;color:var(--dim);">${b.proxy.server_host}:${b.proxy.server_port} • ${pxTxt} • ${b.jvm_xmx}</div>
+      ${b.last_error && !b.mc_running ? `<div style="font-size:10.5px;color:#fca5a5;font-family:var(--mono);">${b.last_error.slice(0,110)}</div>` : ''}
       <div class="row">
-        <button class="btn sm" onclick="selectBot('${b.id}')">View</button>
+        <button class="btn sm" onclick="selectBot('${b.id}')">Screen</button>
         ${b.running
           ? `<button class="btn sm" onclick="botPower('${b.id}','restart')">Restart</button><button class="btn sm danger" onclick="botPower('${b.id}','stop')">Stop</button>`
           : `<button class="btn sm green" onclick="botPower('${b.id}','start')">Start</button>`}
         <button class="btn sm" onclick="editBot('${b.id}')">Edit</button>
-        ${bots.length > 1 ? `<button class="btn sm danger" onclick="deleteBot('${b.id}')">Delete</button>` : ''}
+        ${bots.length > 1 ? `<button class="btn sm danger" onclick="deleteBot('${b.id}')">Del</button>` : ''}
       </div>
     `;
     box.appendChild(div);
@@ -773,35 +939,31 @@ function reloadVnc() {
 }
 
 function toggleFullScreen() {
-  const el = document.querySelector('.viewport');
+  const el = document.querySelector('.stage');
   if (!document.fullscreenElement) el.requestFullscreen?.();
   else document.exitFullscreen?.();
 }
 
 function switchTab(name, el) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.rail-btn').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
-  (el || document.querySelector(`.tab[data-tab="${name}"]`)).classList.add('active');
+  (el || document.querySelector(`.rail-btn[data-tab="${name}"]`)).classList.add('active');
   document.getElementById('pane-' + name).classList.add('active');
+  const [title, sub] = tabTitles[name] || [name, ''];
+  document.getElementById('inspectorTitle').textContent = title;
+  document.getElementById('inspectorSub').textContent = sub;
   if (name === 'logs') fetchLogs();
   if (name === 'proxy') loadProxyForm();
   if (name === 'files') loadFiles();
 }
 
 function toggleAccFields() {
-  const mode = document.getElementById('bfAccMode').value;
-  document.getElementById('msaFields').style.display = mode === 'cracked' ? 'none' : 'block';
+  document.getElementById('msaFields').style.display = document.getElementById('bfAccMode').value === 'cracked' ? 'none' : 'block';
 }
-
-function openNewBotForm() {
-  switchTab('bots');
-  resetBotForm();
-  document.getElementById('bfUser').focus();
-}
-
+function openNewBotForm() { switchTab('bots'); resetBotForm(); document.getElementById('bfUser').focus(); }
 function resetBotForm() {
   document.getElementById('bfEditId').value = '';
-  document.getElementById('botFormTitle').firstChild.textContent = 'Launch New Bot Instance ';
+  document.getElementById('botFormTitle').textContent = 'Launch New Bot Instance';
   document.getElementById('bfAccMode').value = 'msa';
   document.getElementById('bfUser').value = '';
   document.getElementById('bfUuid').value = '';
@@ -813,12 +975,11 @@ function resetBotForm() {
   document.getElementById('bfMsg').textContent = '';
   toggleAccFields();
 }
-
 function editBot(id) {
   const b = bots.find(x => x.id === id);
   if (!b) return;
   document.getElementById('bfEditId').value = b.id;
-  document.getElementById('botFormTitle').firstChild.textContent = `Edit Bot: ${b.username} `;
+  document.getElementById('botFormTitle').textContent = `Edit: ${b.username}`;
   document.getElementById('bfAccMode').value = b.account_mode || 'cracked';
   document.getElementById('bfUser').value = b.username || '';
   document.getElementById('bfUuid').value = b.uuid || '';
@@ -831,7 +992,6 @@ function editBot(id) {
   toggleAccFields();
   document.getElementById('botFormCard').scrollIntoView({ behavior: 'smooth' });
 }
-
 async function submitBotForm() {
   const editId = document.getElementById('bfEditId').value.trim();
   const [fps, rd] = document.getElementById('bfPerf').value.split(',').map(Number);
@@ -845,107 +1005,80 @@ async function submitBotForm() {
     proxy_string: document.getElementById('bfProxy').value.trim(),
     role: document.getElementById('bfRole').value,
     jvm_xmx: document.getElementById('bfXmx').value,
-    max_fps: fps,
-    render_distance: rd,
-    start_now: true,
-    restart: true,
+    max_fps: fps, render_distance: rd, start_now: true, restart: true,
   };
   const msg = document.getElementById('bfMsg');
-  if (!payload.username) { msg.style.color = 'var(--red)'; msg.textContent = 'Username is required.'; return; }
-  msg.style.color = 'var(--muted)';
-  msg.textContent = editId ? 'Updating & restarting bot...' : 'Creating & launching bot...';
-  try {
-    const res = editId
-      ? await api(`/api/bots/${encodeURIComponent(editId)}`, { method: 'PUT', body: JSON.stringify(payload) })
-      : await api('/api/bots', { method: 'POST', body: JSON.stringify(payload) });
-    if (res.ok) {
-      msg.style.color = 'var(--green)';
-      msg.textContent = editId ? `Updated ${res.bot.username}.` : `Launched ${res.bot.username} (${res.bot.id})!`;
-      await refreshBots(false);
-      selectBot(res.bot.id, true);
-      resetBotForm();
-    } else {
-      msg.style.color = 'var(--red)';
-      msg.textContent = res.error || 'Failed';
-    }
-  } catch (e) {
-    msg.style.color = 'var(--red)';
-    msg.textContent = e.message;
+  if (!payload.username) { msg.style.color = 'var(--red)'; msg.textContent = 'Username required.'; return; }
+  msg.style.color = 'var(--muted)'; msg.textContent = editId ? 'Updating...' : 'Launching...';
+  const res = editId
+    ? await api(`/api/bots/${encodeURIComponent(editId)}`, { method: 'PUT', body: JSON.stringify(payload) })
+    : await api('/api/bots', { method: 'POST', body: JSON.stringify(payload) });
+  if (res.ok) {
+    msg.style.color = 'var(--green)';
+    msg.textContent = editId ? `Updated ${res.bot.username}.` : `Launched ${res.bot.username}!`;
+    overlayDismissed = false;
+    await refreshBots(false);
+    selectBot(res.bot.id, true);
+    resetBotForm();
+  } else {
+    msg.style.color = 'var(--red)'; msg.textContent = res.error || 'Failed';
   }
 }
-
 async function botPower(id, action) {
+  overlayDismissed = false;
   await api(`/api/bots/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
   await refreshBots(false);
-  if (id === activeBotId && action !== 'stop') setTimeout(reloadVnc, 1500);
+  if (id === activeBotId && action !== 'stop') setTimeout(reloadVnc, 1800);
 }
 function activeBotPower(action) { if (activeBotId) botPower(activeBotId, action); }
-
 async function deleteBot(id) {
   if (!confirm(`Delete bot "${id}"?`)) return;
-  const res = await api(`/api/bots/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  if (!res.ok) alert(res.error || 'Could not delete');
+  await api(`/api/bots/${encodeURIComponent(id)}`, { method: 'DELETE' });
   await refreshBots(true);
 }
 
-// --- Movement ---
+// Movement
 async function moveAct(payload) {
   if (!activeBotId) return;
   try { await api('/api/move', { method: 'POST', body: JSON.stringify({ bot_id: activeBotId, ...payload }) }); } catch (_) {}
 }
-function look(sx, sy) {
-  const step = parseInt(document.getElementById('lookStep').value || '110', 10);
-  moveAct({ action: 'look', dx: sx * step, dy: sy * step });
-}
-function toggleHold(key, btn) {
-  heldToggles[key] = !heldToggles[key];
-  btn.classList.toggle('active', heldToggles[key]);
-  moveAct({ action: heldToggles[key] ? 'down' : 'up', key });
-}
+function look(sx, sy) { const step = parseInt(document.getElementById('lookStep').value || '110', 10); moveAct({ action: 'look', dx: sx * step, dy: sy * step }); }
+function toggleHold(key, btn) { heldToggles[key] = !heldToggles[key]; btn.classList.toggle('active', heldToggles[key]); moveAct({ action: heldToggles[key] ? 'down' : 'up', key }); }
 function toggleKbdCapture() {
   kbdCapture = !kbdCapture;
   const b = document.getElementById('btnKbdCapture');
-  b.textContent = kbdCapture ? 'Keyboard: ON' : 'Keyboard: OFF';
+  b.textContent = kbdCapture ? 'KBD: ON' : 'KBD: OFF';
   b.classList.toggle('active', kbdCapture);
 }
 const kbdMap = { KeyW:'w', KeyA:'a', KeyS:'s', KeyD:'d', Space:'space', ShiftLeft:'shift', ControlLeft:'ctrl', KeyE:'e', Escape:'esc' };
 window.addEventListener('keydown', e => {
   if (!kbdCapture || e.repeat || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
-  const k = kbdMap[e.code];
-  if (k) { e.preventDefault(); moveAct({ action: 'down', key: k }); }
+  const k = kbdMap[e.code]; if (k) { e.preventDefault(); moveAct({ action: 'down', key: k }); }
 });
 window.addEventListener('keyup', e => {
   if (!kbdCapture || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
-  const k = kbdMap[e.code];
-  if (k) { e.preventDefault(); moveAct({ action: 'up', key: k }); }
+  const k = kbdMap[e.code]; if (k) { e.preventDefault(); moveAct({ action: 'up', key: k }); }
 });
 document.querySelectorAll('.hold-key').forEach(btn => {
   const key = btn.dataset.key;
   const start = e => { e.preventDefault(); btn.classList.add('active'); moveAct({ action: 'down', key }); };
   const stop = e => { e.preventDefault(); btn.classList.remove('active'); moveAct({ action: 'up', key }); };
-  btn.addEventListener('pointerdown', start);
-  btn.addEventListener('pointerup', stop);
-  btn.addEventListener('pointercancel', stop);
-  btn.addEventListener('pointerleave', e => { if (btn.classList.contains('active')) stop(e); });
+  btn.addEventListener('pointerdown', start); btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointercancel', stop); btn.addEventListener('pointerleave', e => { if (btn.classList.contains('active')) stop(e); });
 });
 
-// --- Commands & Macros ---
+// Commands & Macros
 function appendTerm(text, cls = 'c-dim') {
   const box = document.getElementById('cmdOutput');
   const div = document.createElement('div');
-  div.className = cls;
-  div.textContent = text;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
+  div.className = cls; div.textContent = text;
+  box.appendChild(div); box.scrollTop = box.scrollHeight;
 }
 async function runCmd(cmd, forceIngame = false) {
   if (!activeBotId) return;
   appendTerm(`(${activeBotId}) > ${cmd}`, 'c-cmd');
   try {
-    const res = await api('/api/command', {
-      method: 'POST',
-      body: JSON.stringify({ bot_id: activeBotId, command: cmd, in_game: forceIngame }),
-    });
+    const res = await api('/api/command', { method: 'POST', body: JSON.stringify({ bot_id: activeBotId, command: cmd, in_game: forceIngame }) });
     appendTerm(res.output || JSON.stringify(res), res.ok ? 'c-ok' : 'c-err');
     if (res.ping?.ok) document.getElementById('pillPing').textContent = `${res.ping.ping_ms} ms`;
     if (res.type === 'proxy') loadProxyForm();
@@ -953,43 +1086,20 @@ async function runCmd(cmd, forceIngame = false) {
 }
 function sendCmdInput() {
   const inp = document.getElementById('cmdInput');
-  const v = inp.value.trim();
-  if (!v) return;
-  inp.value = '';
+  const v = inp.value.trim(); if (!v) return; inp.value = '';
   runCmd(v, document.getElementById('forceIngame').checked);
 }
-async function quickPing() {
-  document.getElementById('pillPing').textContent = '...';
-  await runCmd('/ping');
-}
-async function loadMacros() {
-  try {
-    const d = await api('/api/macros');
-    macros = d.macros || [];
-    renderMacros();
-  } catch (_) {}
-}
+async function quickPing() { document.getElementById('pillPing').textContent = '...'; await runCmd('/ping'); }
+async function loadMacros() { try { macros = (await api('/api/macros')).macros || []; renderMacros(); } catch (_) {} }
 function renderMacros() {
-  const el = document.getElementById('macroChips');
-  el.innerHTML = '';
+  const el = document.getElementById('macroChips'); el.innerHTML = '';
   macros.forEach((m, idx) => {
-    const w = document.createElement('span');
-    w.className = 'chip-wrap';
-    const b = document.createElement('button');
-    b.className = 'btn sm';
-    b.textContent = m.label;
-    b.title = m.command;
+    const w = document.createElement('span'); w.className = 'chip-wrap';
+    const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = m.label; b.title = m.command;
     b.onclick = () => runCmd(m.command);
-    const x = document.createElement('button');
-    x.className = 'btn sm chip-x';
-    x.textContent = '×';
-    x.onclick = async () => {
-      macros.splice(idx, 1);
-      await api('/api/macros', { method: 'POST', body: JSON.stringify({ macros }) });
-      renderMacros();
-    };
-    w.appendChild(b); w.appendChild(x);
-    el.appendChild(w);
+    const x = document.createElement('button'); x.className = 'btn sm chip-x'; x.textContent = '×';
+    x.onclick = async () => { macros.splice(idx, 1); await api('/api/macros', { method: 'POST', body: JSON.stringify({ macros }) }); renderMacros(); };
+    w.appendChild(b); w.appendChild(x); el.appendChild(w);
   });
 }
 async function addMacro() {
@@ -998,17 +1108,15 @@ async function addMacro() {
   if (!lbl || !cmd) return;
   macros.push({ label: lbl, command: cmd });
   await api('/api/macros', { method: 'POST', body: JSON.stringify({ macros }) });
-  document.getElementById('newMacroLabel').value = '';
-  document.getElementById('newMacroCmd').value = '';
+  document.getElementById('newMacroLabel').value = ''; document.getElementById('newMacroCmd').value = '';
   renderMacros();
 }
 
-// --- Proxy ---
+// Proxy
 async function loadProxyForm() {
   if (!activeBotId) return;
   try {
-    const data = await api(`/api/proxy?bot_id=${encodeURIComponent(activeBotId)}`);
-    const p = data.proxy;
+    const p = (await api(`/api/proxy?bot_id=${encodeURIComponent(activeBotId)}`)).proxy;
     document.getElementById('pxEnabled').checked = !!p.enabled;
     document.getElementById('pxHost').value = p.proxy_host || '';
     document.getElementById('pxPort').value = p.proxy_port || 1080;
@@ -1020,47 +1128,28 @@ async function loadProxyForm() {
 function collectProxyPayload(reconnect = false) {
   const raw = document.getElementById('pxString').value.trim();
   const p = {
-    bot_id: activeBotId,
-    enabled: document.getElementById('pxEnabled').checked,
+    bot_id: activeBotId, enabled: document.getElementById('pxEnabled').checked,
     server_host: document.getElementById('srvHost').value.trim(),
-    server_port: parseInt(document.getElementById('srvPort').value || '25565', 10),
-    reconnect,
+    server_port: parseInt(document.getElementById('srvPort').value || '25565', 10), reconnect,
   };
   if (raw) p.proxy_string = raw;
-  else {
-    p.proxy_host = document.getElementById('pxHost').value.trim();
-    p.proxy_port = parseInt(document.getElementById('pxPort').value || '1080', 10);
-    p.proxy_user = document.getElementById('pxUser').value.trim();
-  }
+  else { p.proxy_host = document.getElementById('pxHost').value.trim(); p.proxy_port = parseInt(document.getElementById('pxPort').value || '1080', 10); p.proxy_user = document.getElementById('pxUser').value.trim(); }
   return p;
 }
 async function testProxy() {
-  const msg = document.getElementById('proxyMsg');
-  msg.style.color = 'var(--muted)'; msg.textContent = 'Testing SOCKS5 + Minecraft ping...';
+  const msg = document.getElementById('proxyMsg'); msg.style.color = 'var(--muted)'; msg.textContent = 'Testing...';
   const res = await api('/api/proxy/test', { method: 'POST', body: JSON.stringify(collectProxyPayload(false)) });
-  if (res.ok) {
-    msg.style.color = 'var(--green)';
-    const pl = res.slp?.players_online != null ? ` | Players: ${res.slp.players_online}/${res.slp.players_max}` : '';
-    msg.textContent = `OK: ${res.ping_ms} ms -> ${res.target} via ${res.via}${pl}`;
-    document.getElementById('pillPing').textContent = `${res.ping_ms} ms`;
-  } else {
-    msg.style.color = 'var(--red)'; msg.textContent = `FAILED: ${res.error}`;
-  }
+  if (res.ok) { msg.style.color = 'var(--green)'; msg.textContent = `OK: ${res.ping_ms} ms -> ${res.target} via ${res.via}`; document.getElementById('pillPing').textContent = `${res.ping_ms} ms`; }
+  else { msg.style.color = 'var(--red)'; msg.textContent = `FAILED: ${res.error}`; }
 }
 async function saveProxy(reconnect) {
   const msg = document.getElementById('proxyMsg');
   const res = await api('/api/proxy', { method: 'POST', body: JSON.stringify(collectProxyPayload(reconnect)) });
-  if (res.ok) {
-    document.getElementById('pxString').value = '';
-    msg.style.color = 'var(--green)';
-    msg.textContent = reconnect ? 'Saved & reconnecting bot.' : 'Saved for next reconnect.';
-    refreshBots(false); loadProxyForm();
-  } else {
-    msg.style.color = 'var(--red)'; msg.textContent = res.error || 'Failed';
-  }
+  if (res.ok) { document.getElementById('pxString').value = ''; msg.style.color = 'var(--green)'; msg.textContent = reconnect ? 'Saved & reconnecting.' : 'Saved.'; refreshBots(false); loadProxyForm(); }
+  else { msg.style.color = 'var(--red)'; msg.textContent = res.error || 'Failed'; }
 }
 
-// --- Files (Streaming Upload with Progress Bar) ---
+// Files
 async function loadFiles() {
   try {
     const data = await api('/api/files');
@@ -1070,21 +1159,15 @@ async function loadFiles() {
 }
 function renderFileList(kind, items, elId) {
   const el = document.getElementById(elId);
-  if (!items.length) { el.innerHTML = '<span style="color:var(--muted)">(empty)</span>'; return; }
+  if (!items.length) { el.innerHTML = '<span style="color:var(--dim)">(empty)</span>'; return; }
   el.innerHTML = '';
   for (const item of items) {
-    const row = document.createElement('div');
-    row.className = 'row-between';
-    row.style.cssText = 'padding:5px 7px;background:#0a0e17;border-radius:6px;';
+    const row = document.createElement('div'); row.className = 'row-between';
+    row.style.cssText = 'padding:6px 8px;background:rgba(5,8,15,0.7);border:1px solid var(--border);border-radius:8px;';
     const mb = (item.size_bytes / (1024 * 1024)).toFixed(2);
-    row.innerHTML = `<span>${item.name} <span style="color:var(--muted)">(${mb} MB)</span></span>`;
-    const del = document.createElement('button');
-    del.className = 'btn sm danger'; del.textContent = 'Delete';
-    del.onclick = async () => {
-      if (!confirm(`Delete ${kind}/${item.name}?`)) return;
-      await api('/api/files/delete', { method: 'POST', body: JSON.stringify({ kind, name: item.name }) });
-      loadFiles();
-    };
+    row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;">${item.name} <span style="color:var(--dim)">(${mb} MB)</span></span>`;
+    const del = document.createElement('button'); del.className = 'btn sm danger'; del.textContent = 'Del';
+    del.onclick = async () => { if (!confirm(`Delete ${kind}/${item.name}?`)) return; await api('/api/files/delete', { method: 'POST', body: JSON.stringify({ kind, name: item.name }) }); loadFiles(); };
     row.appendChild(del); el.appendChild(row);
   }
 }
@@ -1098,47 +1181,147 @@ function uploadManagedFile() {
   const file = inp.files[0];
   track.style.display = 'block'; bar.style.width = '0%';
   msg.style.color = 'var(--muted)'; msg.textContent = `Uploading ${file.name} (0%)...`;
-
   const xhr = new XMLHttpRequest();
   xhr.open('POST', `/api/files/upload?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(file.name)}`, true);
   xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-  xhr.upload.onprogress = e => {
-    if (e.lengthComputable) {
-      const pct = Math.round((e.loaded / e.total) * 100);
-      bar.style.width = pct + '%';
-      msg.textContent = `Uploading ${file.name} (${pct}%)...`;
-    }
-  };
+  xhr.upload.onprogress = e => { if (e.lengthComputable) { const pct = Math.round((e.loaded / e.total) * 100); bar.style.width = pct + '%'; msg.textContent = `Uploading ${file.name} (${pct}%)...`; } };
   xhr.onload = () => {
     try {
       const data = JSON.parse(xhr.responseText || '{}');
-      if (xhr.status === 200 && data.ok) {
-        bar.style.width = '100%';
-        msg.style.color = 'var(--green)';
-        msg.textContent = `Uploaded ${data.name} to ${data.kind}/` + (kind === 'mods' ? ' — restart bots to load.' : '.');
-        inp.value = ''; loadFiles();
-      } else {
-        msg.style.color = 'var(--red)'; msg.textContent = data.error || `HTTP ${xhr.status}`;
-      }
-    } catch (_) {
-      msg.style.color = 'var(--red)'; msg.textContent = `Upload failed (HTTP ${xhr.status})`;
-    }
+      if (xhr.status === 200 && data.ok) { bar.style.width = '100%'; msg.style.color = 'var(--green)'; msg.textContent = `Uploaded ${data.name} to ${data.kind}/`; inp.value = ''; loadFiles(); }
+      else { msg.style.color = 'var(--red)'; msg.textContent = data.error || `HTTP ${xhr.status}`; }
+    } catch (_) { msg.style.color = 'var(--red)'; msg.textContent = `Upload failed (HTTP ${xhr.status})`; }
   };
-  xhr.onerror = () => { msg.style.color = 'var(--red)'; msg.textContent = 'Network error during upload.'; };
+  xhr.onerror = () => { msg.style.color = 'var(--red)'; msg.textContent = 'Network error.'; };
   xhr.send(file);
 }
 
-// --- Logs ---
+// Logs
 async function fetchLogs() {
   if (!activeBotId) return;
   const src = document.getElementById('logSource').value;
   try {
-    const res = await api(`/api/logs?bot_id=${encodeURIComponent(activeBotId)}&source=${encodeURIComponent(src)}&lines=120`);
+    const res = await api(`/api/logs?bot_id=${encodeURIComponent(activeBotId)}&source=${encodeURIComponent(src)}&lines=140`);
     const box = document.getElementById('logBox');
     box.textContent = res.lines?.length ? res.lines.join('\n') : '(no log lines yet)';
     box.scrollTop = box.scrollHeight;
   } catch (_) {}
 }
+
+
+// --- Native Play Mode (Pointer Lock + 60Hz WebSocket Input Stream) ---
+let playWs = null;
+let playActive = false;
+let pendingDx = 0;
+let pendingDy = 0;
+let rafScheduled = false;
+
+function toggleDock() {
+  const shell = document.querySelector('.shell');
+  const collapsed = shell.classList.toggle('collapsed');
+  document.getElementById('btnToggleDock').textContent = collapsed ? 'Show Panel' : 'Full Screen';
+}
+
+function sendPlayMsg(obj) {
+  if (playWs && playWs.readyState === WebSocket.OPEN) {
+    playWs.send(JSON.stringify(obj));
+  }
+}
+
+function flushMouseDelta() {
+  rafScheduled = false;
+  if (!playActive) { pendingDx = 0; pendingDy = 0; return; }
+  if (pendingDx !== 0 || pendingDy !== 0) {
+    const sens = parseFloat(document.getElementById('mouseSens').value || '1.0');
+    const dx = Math.round(pendingDx * sens);
+    const dy = Math.round(pendingDy * sens);
+    pendingDx = 0; pendingDy = 0;
+    if (dx || dy) sendPlayMsg({ t: 'm', dx, dy });
+  }
+}
+
+function enterPlayMode() {
+  if (!activeBotId) return;
+  dismissOverlay();
+  const layer = document.getElementById('playCaptureLayer');
+  layer.classList.add('active');
+  layer.focus();
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  if (playWs) { try { playWs.close(); } catch (_) {} }
+  playWs = new WebSocket(`${proto}//${location.host}/ws/input/${encodeURIComponent(activeBotId)}`);
+  playWs.onopen = () => {
+    playActive = true;
+    document.getElementById('playHudBanner').classList.add('show');
+    document.getElementById('btnPlayMode').textContent = 'Play Mode: ON';
+    document.getElementById('btnPlayMode').classList.add('active');
+  };
+  playWs.onclose = () => exitPlayMode(true);
+  layer.requestPointerLock?.();
+}
+
+function exitPlayMode(fromClose = false) {
+  playActive = false;
+  pendingDx = 0; pendingDy = 0;
+  document.getElementById('playCaptureLayer').classList.remove('active');
+  document.getElementById('playHudBanner').classList.remove('show');
+  document.getElementById('btnPlayMode').textContent = 'Play Mode (Lock Mouse)';
+  document.getElementById('btnPlayMode').classList.remove('active');
+  if (document.pointerLockElement) document.exitPointerLock?.();
+  if (!fromClose && playWs) {
+    try { sendPlayMsg({ t: 'rel' }); playWs.close(); } catch (_) {}
+  }
+  playWs = null;
+}
+
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === document.getElementById('playCaptureLayer');
+  if (!locked && playActive) exitPlayMode();
+});
+
+const playLayer = document.getElementById('playCaptureLayer');
+playLayer.addEventListener('contextmenu', e => e.preventDefault());
+playLayer.addEventListener('mousemove', e => {
+  if (!playActive) return;
+  pendingDx += e.movementX || 0;
+  pendingDy += e.movementY || 0;
+  if (!rafScheduled) {
+    rafScheduled = true;
+    requestAnimationFrame(flushMouseDelta);
+  }
+});
+playLayer.addEventListener('mousedown', e => {
+  if (!playActive) return;
+  e.preventDefault();
+  sendPlayMsg({ t: 'md', b: e.button });
+});
+playLayer.addEventListener('mouseup', e => {
+  if (!playActive) return;
+  e.preventDefault();
+  sendPlayMsg({ t: 'mu', b: e.button });
+});
+playLayer.addEventListener('wheel', e => {
+  if (!playActive) return;
+  e.preventDefault();
+  sendPlayMsg({ t: 'wh', dy: e.deltaY });
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (e.altKey && e.code === 'KeyP') {
+    e.preventDefault();
+    if (playActive) exitPlayMode(); else enterPlayMode();
+    return;
+  }
+  if (!playActive) return;
+  if (e.code === 'Escape') return; // let browser unlock Pointer Lock cleanly
+  e.preventDefault();
+  if (!e.repeat) sendPlayMsg({ t: 'kd', c: e.code });
+});
+window.addEventListener('keyup', e => {
+  if (!playActive) return;
+  if (e.code === 'Escape') return;
+  e.preventDefault();
+  sendPlayMsg({ t: 'ku', c: e.code });
+});
 
 init();
 </script>

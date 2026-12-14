@@ -86,6 +86,8 @@ class BotRuntime:
         self.started_at: float | None = None
         self.last_ping: dict[str, Any] = {}
         self.held_keys: set[str] = set()
+        self.last_exit_code: int | None = None
+        self.last_error: str = ''
 
     def ensure_game_dir(self) -> None:
         os.makedirs(self.game_dir, exist_ok=True)
@@ -176,6 +178,8 @@ class BotRuntime:
             "running": self.running,
             "mc_running": mc_alive,
             "mc_pid": self.mc_proc.pid if mc_alive else None,
+            "last_exit_code": self.last_exit_code,
+            "last_error": self.last_error,
             "rss_mb": self.get_rss_mb(),
             "uptime_s": int(time.time() - self.started_at) if (self.running and self.started_at) else 0,
             "display": self.display,
@@ -291,7 +295,7 @@ class BotRuntime:
             meta = json.load(f)
 
         while self.running:
-            xmx = str(self.cfg.get("jvm_xmx") or os.environ.get("JVM_XMX", "3G"))
+            xmx = str(self.cfg.get("jvm_xmx") or os.environ.get("JVM_XMX", "2G"))
             username = str(self.cfg.get("username") or "CorzBot")
             uuid_val = str(self.cfg.get("uuid") or "00000000-0000-0000-0000-000000000000")
             token = str(self.cfg.get("access_token") or "0")
@@ -300,10 +304,10 @@ class BotRuntime:
 
             jvm_args = [
                 "java",
-                "-Xms1G",
+                "-Xms512M",
                 f"-Xmx{xmx}",
-                "-XX:+UseZGC",
-                "-XX:+AlwaysPreTouch",
+                "-XX:+UseG1GC",
+                "-XX:MaxGCPauseMillis=25",
                 f"-Djava.library.path={meta['natives_dir']}",
                 f"-Dorg.lwjgl.librarypath={meta['natives_dir']}",
                 "-Dminecraft.launcher.brand=corz-render",
@@ -336,7 +340,10 @@ class BotRuntime:
                 f"[bot-manager] Launching {self.bot_id} ({username}) on {self.display} via 127.0.0.1:{self.tunnel_port} (Xmx={xmx})",
                 flush=True,
             )
-            mc_log = open(os.path.join(self.game_dir, "logs", "stdout.log"), "ab")
+            stdout_path = os.path.join(self.game_dir, "logs", "stdout.log")
+            mc_log = open(stdout_path, "ab", buffering=0)
+            mc_log.write(f"\n=== [boot] Launching Minecraft ({username}, Xmx={xmx}) ===\n".encode("utf-8"))
+            self.last_error = ""
             self.mc_proc = subprocess.Popen(
                 jvm_args + game_args,
                 cwd=self.game_dir,
@@ -346,10 +353,20 @@ class BotRuntime:
             )
             while self.running and self.mc_proc.poll() is None:
                 await asyncio.sleep(1.0)
+            try:
+                mc_log.close()
+            except Exception:
+                pass
             if not self.running:
                 break
             code = self.mc_proc.returncode
-            print(f"[bot-manager] {self.bot_id} exited (code={code}); restarting in 5s...", flush=True)
+            self.last_exit_code = code
+            try:
+                tail = open(stdout_path, "r", encoding="utf-8", errors="replace").read().splitlines()[-8:]
+                self.last_error = f"Exited with code {code}: " + (" | ".join(tail[-2:]) if tail else "no output (possible OOM kill — try lowering JVM RAM)")
+            except Exception:
+                self.last_error = f"Exited with code {code}"
+            print(f"[bot-manager] {self.bot_id} {self.last_error}; restarting in 5s...", flush=True)
             await asyncio.sleep(5.0)
 
     async def restart_mc(self) -> dict[str, Any]:
@@ -461,7 +478,7 @@ class BotManager:
             "proxy_port": pp,
             "proxy_user": pu,
             "proxy_pass": pw,
-            "jvm_xmx": os.environ.get("JVM_XMX", "3G"),
+            "jvm_xmx": os.environ.get("JVM_XMX", "2G"),
             "role": os.environ.get("CORZ_ROLE", "leader"),
             "auto_start": True,
         }

@@ -8,6 +8,8 @@ CorzClient Multi-Bot Web Command Panel (Zero-dependency Python 3 stdlib asyncio)
 - Supports user-saved Custom Command Macros, Live Proxy Manager, and 300s streaming Mod/Schematic uploads
 """
 import asyncio
+import base64
+import struct
 import hashlib
 import hmac
 import json
@@ -233,8 +235,21 @@ async def handle_move_action(bot: bm.BotRuntime, payload: dict[str, Any]) -> dic
     return {"ok": False, "error": f"Unknown move action: {action}"}
 
 
-def read_log_tail(bot: bm.BotRuntime, source: str = "latest", lines: int = 80) -> list[str]:
+def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 100) -> list[str]:
     lines = max(1, min(400, lines))
+    if source == "all":
+        latest_p = os.path.join(bot.game_dir, "logs", "latest.log")
+        stdout_p = os.path.join(bot.game_dir, "logs", "stdout.log")
+        out: list[str] = []
+        if os.path.isfile(latest_p):
+            out = open(latest_p, "r", encoding="utf-8", errors="replace").read().splitlines()
+        if not out and os.path.isfile(stdout_p):
+            out = open(stdout_p, "r", encoding="utf-8", errors="replace").read().splitlines()
+        elif os.path.isfile(stdout_p):
+            st_lines = open(stdout_p, "r", encoding="utf-8", errors="replace").read().splitlines()[-30:]
+            if st_lines:
+                out = out[-(lines - len(st_lines)):] + ["--- JVM stdout ---"] + st_lines
+        return out[-lines:]
     if source == "placement":
         path = os.path.join(bot.game_dir, "corz-autobuilder", "placement-debug-latest.log")
     elif source == "stdout":
@@ -263,7 +278,12 @@ async def send_ingame_chat(bot: bm.BotRuntime, message: str) -> dict[str, Any]:
     before_chat = read_log_tail(bot, "chat", 5)
     before_tail = before_chat[-1] if before_chat else ""
 
-    _focus_mc_window(bot)
+    if not bot.mc_proc or bot.mc_proc.poll() is not None:
+        reason = bot.last_error or "Minecraft process is not running"
+        return {"ok": False, "error": f"Minecraft is NOT running ({reason}). Open Logs -> JVM stdout.log."}
+    win_id = _focus_mc_window(bot)
+    if not win_id:
+        return {"ok": False, "error": "Minecraft window is not open yet (still loading or crashed). Check Logs -> Live Console."}
     ok1, err1 = _run_xdotool(bot, ["key", "--clearmodifiers", "t"])
     if not ok1:
         return {"ok": False, "error": f"Failed to open chat: {err1}"}
@@ -369,6 +389,184 @@ async def handle_custom_command(bot: bm.BotRuntime, cmd_raw: str, force_ingame: 
         out_txt += "\n" + "\n".join(replies)
     return {"ok": True, "type": "ingame", "output": out_txt, "replies": replies}
 
+
+
+# --- Native Play Mode: RFC 6455 WebSocket + Persistent `xdotool -` Input Stream ---
+CODE_TO_XKEY: dict[str, str] = {
+    **{f"Key{chr(c)}": chr(c).lower() for c in range(ord("A"), ord("Z") + 1)},
+    **{f"Digit{d}": str(d) for d in range(10)},
+    **{f"F{n}": f"F{n}" for n in range(1, 13)},
+    "Space": "space", "ShiftLeft": "Shift_L", "ShiftRight": "Shift_R",
+    "ControlLeft": "Control_L", "ControlRight": "Control_R",
+    "AltLeft": "Alt_L", "AltRight": "Alt_R",
+    "Tab": "Tab", "Enter": "Return", "NumpadEnter": "Return",
+    "Backspace": "BackSpace", "Escape": "Escape",
+    "ArrowUp": "Up", "ArrowDown": "Down", "ArrowLeft": "Left", "ArrowRight": "Right",
+    "Slash": "slash", "Period": "period", "Comma": "comma",
+    "Minus": "minus", "Equal": "equal", "Backquote": "grave",
+    "BracketLeft": "bracketleft", "BracketRight": "bracketright",
+    "Semicolon": "semicolon", "Quote": "apostrophe", "Backslash": "backslash",
+}
+WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+async def _ws_read_frame(reader: asyncio.StreamReader) -> tuple[int, bytes] | None:
+    try:
+        hdr = await reader.readexactly(2)
+    except Exception:
+        return None
+    opcode = hdr[0] & 0x0F
+    masked = (hdr[1] & 0x80) != 0
+    length = hdr[1] & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", await reader.readexactly(2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", await reader.readexactly(8))[0]
+    if length > 65536:
+        return None
+    mask = await reader.readexactly(4) if masked else b""
+    data = bytearray(await reader.readexactly(length))
+    if masked:
+        for i in range(length):
+            data[i] ^= mask[i & 3]
+    return opcode, bytes(data)
+
+
+async def _ws_send_text(writer: asyncio.StreamWriter, text: str) -> None:
+    payload = text.encode("utf-8")
+    n = len(payload)
+    if n < 126:
+        hdr = struct.pack("!BB", 0x81, n)
+    elif n < 65536:
+        hdr = struct.pack("!BBH", 0x81, 126, n)
+    else:
+        hdr = struct.pack("!BBQ", 0x81, 127, n)
+    writer.write(hdr + payload)
+    await writer.drain()
+
+
+async def handle_ws_input(
+    bot: bm.BotRuntime,
+    headers: dict[str, str],
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+) -> None:
+    ws_key = headers.get("sec-websocket-key", "").strip()
+    if not ws_key:
+        await send_http_response(writer, 400, "Bad Request", b"Missing Sec-WebSocket-Key", "text/plain")
+        return
+    accept = base64.b64encode(hashlib.sha1((ws_key + WS_GUID).encode("utf-8")).digest()).decode("ascii")
+    resp = (
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+    ).encode("latin-1")
+    writer.write(resp)
+    await writer.drain()
+
+    _focus_mc_window(bot)
+
+    # Persistent `xdotool -` stdin pipe for <1ms zero-fork mouse-look & key streaming
+    env = os.environ.copy()
+    env["DISPLAY"] = bot.display
+    xproc: subprocess.Popen | None = None
+    try:
+        xproc = subprocess.Popen(
+            ["xdotool", "-"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            bufsize=0,
+        )
+    except FileNotFoundError:
+        xproc = None
+
+    held_xkeys: set[str] = set()
+    held_btns: set[int] = set()
+
+    def send_x(cmd_line: str) -> None:
+        if xproc and xproc.stdin and xproc.poll() is None:
+            try:
+                xproc.stdin.write((cmd_line + "\n").encode("utf-8"))
+                xproc.stdin.flush()
+            except Exception:
+                pass
+
+    await _ws_send_text(writer, json.dumps({"ok": True, "bot_id": bot.bot_id, "xdotool": xproc is not None}))
+
+    try:
+        while True:
+            frame = await _ws_read_frame(reader)
+            if frame is None:
+                break
+            opcode, payload = frame
+            if opcode == 0x8:  # Close
+                break
+            if opcode == 0x9:  # Ping -> Pong
+                writer.write(struct.pack("!BB", 0x8A, len(payload)) + payload)
+                await writer.drain()
+                continue
+            if opcode != 0x1:
+                continue
+            try:
+                msg = json.loads(payload.decode("utf-8"))
+            except Exception:
+                continue
+            t = msg.get("t")
+            if t == "m":  # Mouse relative move
+                dx = max(-500, min(500, int(msg.get("dx", 0))))
+                dy = max(-500, min(500, int(msg.get("dy", 0))))
+                if dx or dy:
+                    send_x(f"mousemove_relative -- {dx} {dy}")
+            elif t == "md":  # Mouse down
+                b = {0: 1, 1: 2, 2: 3}.get(int(msg.get("b", 0)))
+                if b:
+                    held_btns.add(b)
+                    send_x(f"mousedown {b}")
+            elif t == "mu":  # Mouse up
+                b = {0: 1, 1: 2, 2: 3}.get(int(msg.get("b", 0)))
+                if b:
+                    held_btns.discard(b)
+                    send_x(f"mouseup {b}")
+            elif t == "wh":  # Scroll wheel (hotbar)
+                dy = int(msg.get("dy", 0))
+                if dy != 0:
+                    send_x("click 4" if dy < 0 else "click 5")
+            elif t == "kd":  # Key down
+                xk = CODE_TO_XKEY.get(str(msg.get("c", "")))
+                if xk and xk not in held_xkeys:
+                    held_xkeys.add(xk)
+                    send_x(f"keydown {xk}")
+            elif t == "ku":  # Key up
+                xk = CODE_TO_XKEY.get(str(msg.get("c", "")))
+                if xk:
+                    held_xkeys.discard(xk)
+                    send_x(f"keyup {xk}")
+            elif t == "rel":  # Release all
+                for k in list(held_xkeys):
+                    send_x(f"keyup {k}")
+                for b in list(held_btns):
+                    send_x(f"mouseup {b}")
+                held_xkeys.clear()
+                held_btns.clear()
+    finally:
+        for k in list(held_xkeys):
+            send_x(f"keyup {k}")
+        for b in list(held_btns):
+            send_x(f"mouseup {b}")
+        if xproc:
+            try:
+                if xproc.stdin:
+                    xproc.stdin.close()
+                xproc.terminate()
+            except Exception:
+                pass
+        try:
+            writer.close()
+        except Exception:
+            pass
 
 # --- HTTP + Transparent WebSocket Helpers ---
 async def send_http_response(
@@ -562,6 +760,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 await send_json(writer, {"ok": True, "kind": kind, "name": safe_name, "size_bytes": written})
             except Exception as exc:
                 await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        # 5b. Native Play Mode WebSocket (/ws/input/<bot_id>)
+        if path.startswith("/ws/input/"):
+            bid = path[len("/ws/input/"):].strip("/")
+            bot = MANAGER.get_bot(bid or None)
+            await handle_ws_input(bot, headers, reader, writer)
             return
 
         # 6. Per-Bot noVNC Reverse Proxy: /novnc/<bot_id>/<rest> (or legacy /novnc/<rest>)
