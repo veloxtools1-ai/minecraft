@@ -1090,6 +1090,29 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 return
             body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
 
+        # --- OVERNIGHT 2-BOT LOCAL LAN WORLD ---
+        if path == "/api/overnight/status" and method == "GET":
+            await send_json(writer, {"ok": True, "lan_running": MANAGER.lan_server.is_running(), "port": MANAGER.lan_server.port})
+            return
+
+        if path == "/api/overnight/start" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                res = await MANAGER.start_overnight_2bot(
+                    schematic=str(data.get("schematic") or ""),
+                    build_layers=int(data.get("build_layers") or 30),
+                    bot_xmx=str(data.get("bot_xmx") or "1536M"),
+                )
+                await send_json(writer, res)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/overnight/stop" and method == "POST":
+            res = await MANAGER.stop_overnight_2bot()
+            await send_json(writer, res)
+            return
+
         # --- TOKEN / SESSION VALIDATION (Fabric-Session-Login Mojang profile flow) ---
         if path == "/api/token/validate" and method == "POST":
             try:

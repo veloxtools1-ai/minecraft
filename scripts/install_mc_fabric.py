@@ -109,6 +109,8 @@ def install(mc_dir: pathlib.Path, mc_version: str, loader_version: str, fabric_a
     client_dl = ver_json["downloads"]["client"]
     client_jar = versions_dir / f"{mc_version}.jar"
     download_tasks: list[tuple[str, pathlib.Path]] = [(client_dl["url"], client_jar)]
+    if "server" in ver_json.get("downloads", {}):
+        download_tasks.append((ver_json["downloads"]["server"]["url"], mc_dir / "server.jar"))
 
     # 2. Asset index JSON + all required non-audio asset objects (fonts, lang, icons, packs, shaders)
     # Skipping huge .ogg music/sound files keeps build fast while preventing ResourceManager NoSuchFileException black screen!

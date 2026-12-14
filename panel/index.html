@@ -503,6 +503,20 @@
 
     <!-- BOTS PANE -->
     <div id="pane-bots" class="pane active">
+      <div class="card" style="border-color:rgba(16,185,129,0.35);background:rgba(16,185,129,0.06);">
+        <div class="card-title">
+          <span style="color:#6ee7b7;">Overnight 2-Bot Local World</span>
+          <span id="ovLanBadge" style="font-size:10px;color:var(--muted);">127.0.0.1:25599</span>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
+          Launches a local 1.21.11 superflat LAN world + auto-joins <b>MalikHu</b> (Leader) &amp; <b>biwi</b> (Worker) to build your schematic overnight.
+        </div>
+        <div class="row">
+          <button class="btn sm green" style="flex:1;" onclick="startOvernight2Bot()">Start 2-Bot Overnight Build</button>
+          <button class="btn sm danger" onclick="stopOvernight2Bot()">Stop LAN</button>
+        </div>
+        <div id="ovLanMsg" style="margin-top:6px;font-size:11px;font-family:var(--mono);color:var(--muted);"></div>
+      </div>
       <div class="card">
         <div class="card-title"><span>Instances</span><span id="botCountLabel">0</span></div>
         <div id="botsList" style="display:flex;flex-direction:column;gap:8px;"></div>
@@ -1175,6 +1189,36 @@ async function botPower(id, action) {
   if (id === activeBotId && action !== 'stop') setTimeout(reloadVnc, 1800);
 }
 function activeBotPower(action) { if (activeBotId) botPower(activeBotId, action); }
+async function startOvernight2Bot() {
+  const m = document.getElementById('ovLanMsg');
+  m.style.color = 'var(--muted)';
+  m.textContent = 'Starting local 1.21.11 LAN world & launching MalikHu + biwi (~15-30s)...';
+  try {
+    const res = await api('/api/overnight/start', { method: 'POST', body: JSON.stringify({ build_layers: 30, bot_xmx: '1536M' }) });
+    if (res.ok) {
+      m.style.color = 'var(--green)';
+      m.textContent = `LIVE! Building ${res.schematic} (30 layers) with MalikHu + biwi.`;
+      overlayDismissed = false;
+      await refreshBots(false);
+      selectBot('malikhu', true);
+    } else {
+      m.style.color = 'var(--red)';
+      m.textContent = res.error || 'Failed to start overnight build.';
+    }
+  } catch (e) {
+    m.style.color = 'var(--red)';
+    m.textContent = e.message || 'Error starting overnight build.';
+  }
+}
+async function stopOvernight2Bot() {
+  const m = document.getElementById('ovLanMsg');
+  m.style.color = 'var(--muted)';
+  m.textContent = 'Stopping local LAN world & bots...';
+  await api('/api/overnight/stop', { method: 'POST', body: '{}' });
+  m.style.color = 'var(--muted)';
+  m.textContent = 'Local LAN world stopped.';
+  await refreshBots(false);
+}
 async function deleteBot(id) {
   if (!confirm(`Delete bot "${id}"?`)) return;
   await api(`/api/bots/${encodeURIComponent(id)}`, { method: 'DELETE' });

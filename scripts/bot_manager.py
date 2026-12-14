@@ -491,8 +491,16 @@ class BotRuntime:
                 "-Dminecraft.launcher.brand=corz-render",
                 "-Dminecraft.launcher.version=2.0.1",
             ]
-            if role and os.environ.get("ENABLE_OVERNIGHT_HARNESS", "false").lower() == "true":
-                jvm_args.append(f"-Dcorz.overnightRole={role}")
+            if role and (self.cfg.get("overnight_enabled") or os.environ.get("ENABLE_OVERNIGHT_HARNESS", "false").lower() == "true"):
+                jvm_args.extend([
+                    f"-Dcorz.overnightRole={role}",
+                    f"-Dcorz.overnightSchematic={self.cfg.get('overnight_schematic', 'McDs_64_Module_Farm_CLEAN_42552_NoDecor.litematic')}",
+                    f"-Dcorz.overnightPaste={int(self.cfg.get('overnight_paste', 0) or 0)}",
+                    f"-Dcorz.overnightBuild={int(self.cfg.get('overnight_build', 30) or 30)}",
+                    "-Dcorz.overnightMaxTicks=720000",
+                    "-Dcorz.overnightOriginX=0",
+                    "-Dcorz.overnightOriginZ=0",
+                ])
             extra = os.environ.get("EXTRA_JVM_ARGS", "").strip()
             if extra:
                 jvm_args.extend(extra.split())
@@ -586,9 +594,119 @@ class BotRuntime:
         self.procs.clear()
 
 
+def offline_player_uuid(username: str) -> str:
+    """Compute exact Minecraft Java offline-mode v3 UUID for ops.json."""
+    import hashlib
+    h = bytearray(hashlib.md5(f"OfflinePlayer:{username}".encode("utf-8")).digest())
+    h[6] = (h[6] & 0x0F) | 0x30
+    h[8] = (h[8] & 0x3F) | 0x80
+    hx = h.hex()
+    return f"{hx[0:8]}-{hx[8:12]}-{hx[12:16]}-{hx[16:20]}-{hx[20:32]}"
+
+
+class LocalLanServer:
+    """Embedded official Vanilla 1.21.11 LAN/Superflat server on 127.0.0.1:25599 for 2-bot overnight builds."""
+    def __init__(self, port: int = 25599) -> None:
+        self.port = port
+        self.proc: subprocess.Popen | None = None
+        self.world_dir = os.path.join(get_storage_root(), "local-world")
+        self.log_path = os.path.join(self.world_dir, "server.log")
+
+    def is_running(self) -> bool:
+        return bool(self.proc and self.proc.poll() is None)
+
+    async def start(self, op_names: list[str], xmx: str = "768M") -> dict[str, Any]:
+        jar = os.path.join(MC_BASE_DIR, "server.jar")
+        if not os.path.isfile(jar):
+            raise FileNotFoundError(f"Vanilla server.jar not found at {jar}. Rebuild Docker image to fetch it.")
+        os.makedirs(self.world_dir, exist_ok=True)
+        with open(os.path.join(self.world_dir, "eula.txt"), "w", encoding="utf-8") as f:
+            f.write("eula=true\n")
+        props = (
+            f"server-ip=127.0.0.1\n"
+            f"server-port={self.port}\n"
+            "online-mode=false\n"
+            "level-type=minecraft\\:flat\n"
+            "gamemode=survival\n"
+            "difficulty=peaceful\n"
+            "spawn-protection=0\n"
+            "view-distance=4\n"
+            "simulation-distance=4\n"
+            "allow-flight=true\n"
+            "enable-command-block=true\n"
+            "max-players=10\n"
+            "spawn-monsters=false\n"
+            "spawn-animals=false\n"
+            "enforce-secure-profile=false\n"
+        )
+        with open(os.path.join(self.world_dir, "server.properties"), "w", encoding="utf-8") as f:
+            f.write(props)
+        ops = [
+            {"uuid": offline_player_uuid(n), "name": n, "level": 4, "bypassesPlayerLimit": True}
+            for n in op_names
+        ]
+        with open(os.path.join(self.world_dir, "ops.json"), "w", encoding="utf-8") as f:
+            json.dump(ops, f, indent=2)
+
+        if not self.is_running():
+            log_f = open(self.log_path, "ab", buffering=0)
+            self.proc = subprocess.Popen(
+                ["java", "-Xms256M", f"-Xmx{xmx}", "-XX:+UseG1GC", "-jar", jar, "nogui"],
+                cwd=self.world_dir,
+                stdin=subprocess.PIPE,
+                stdout=log_f,
+                stderr=subprocess.STDOUT,
+            )
+            # Wait up to 45s for port 25599 to accept connections
+            import socket
+            ready = False
+            for _ in range(90):
+                if not self.is_running():
+                    raise RuntimeError("Local 1.21.11 LAN server exited early. Check /data/local-world/server.log.")
+                try:
+                    with socket.create_connection(("127.0.0.1", self.port), timeout=0.5):
+                        ready = True
+                        break
+                except OSError:
+                    await asyncio.sleep(0.5)
+            if not ready:
+                raise RuntimeError(f"Local 1.21.11 LAN server did not open port {self.port} within 45s.")
+            if self.proc.stdin:
+                for n in op_names:
+                    try:
+                        self.proc.stdin.write(f"op {n}\n".encode("utf-8"))
+                    except Exception:
+                        pass
+                try:
+                    self.proc.stdin.write(b"gamerule doDaylightCycle false\ntime set noon\ngamerule doWeatherCycle false\n")
+                    self.proc.stdin.flush()
+                except Exception:
+                    pass
+        return {"ok": True, "port": self.port, "pid": self.proc.pid if self.proc else None}
+
+    async def stop(self) -> None:
+        if self.is_running() and self.proc:
+            try:
+                if self.proc.stdin:
+                    self.proc.stdin.write(b"stop\n")
+                    self.proc.stdin.flush()
+                self.proc.wait(timeout=8)
+            except Exception:
+                try:
+                    self.proc.terminate()
+                    self.proc.wait(timeout=4)
+                except Exception:
+                    try:
+                        self.proc.kill()
+                    except Exception:
+                        pass
+        self.proc = None
+
+
 class BotManager:
     def __init__(self) -> None:
         self.bots: dict[str, BotRuntime] = {}
+        self.lan_server = LocalLanServer(25599)
         self._load_or_seed()
 
     def _next_free_slot(self) -> int:
@@ -843,6 +961,83 @@ class BotManager:
         await bot.stop()
         self._save_bots_json()
 
+    def _pick_default_schematic(self, requested: str = "") -> str:
+        if requested and requested.strip():
+            return os.path.basename(requested.strip())
+        sdir = get_shared_dir("schematics")
+        for fn in sorted(os.listdir(sdir)):
+            if fn.lower().endswith((".litematic", ".schem", ".schematic")):
+                return fn
+        return "McDs_64_Module_Farm_CLEAN_42552_NoDecor.litematic"
+
+    async def start_overnight_2bot(self, schematic: str = "", build_layers: int = 30, bot_xmx: str = "1536M") -> dict[str, Any]:
+        schem = self._pick_default_schematic(schematic)
+        # 1. Stop any running online bots first to free RAM
+        for b in list(self.bots.values()):
+            if b.running:
+                await b.stop()
+        # 2. Start embedded local 1.21.11 LAN superflat world on 127.0.0.1:25599
+        srv = await self.lan_server.start(["MalikHu", "biwi"], xmx="768M")
+        # 3. Create or update MalikHu (Leader) and biwi (Worker) pointing at 127.0.0.1:25599
+        specs = [
+            ("malikhu", "MalikHu", "leader"),
+            ("biwi", "biwi", "worker"),
+        ]
+        launched = []
+        for bid, uname, role in specs:
+            cfg = {
+                "username": uname,
+                "uuid": offline_player_uuid(uname),
+                "access_token": "0",
+                "max_fps": 20,
+                "render_distance": 2,
+                "resolution": "640x360",
+                "server_host": "127.0.0.1",
+                "server_port": self.lan_server.port,
+                "auto_connect": True,
+                "proxy_enabled": False,
+                "proxy_host": "",
+                "proxy_port": 1080,
+                "proxy_user": "",
+                "proxy_pass": "",
+                "jvm_xmx": bot_xmx,
+                "role": role,
+                "auto_start": False,
+                "overnight_enabled": True,
+                "overnight_schematic": schem,
+                "overnight_paste": 0,
+                "overnight_build": int(build_layers or 30),
+            }
+            if bid in self.bots:
+                bot = self.bots[bid]
+                bot.cfg.update(cfg)
+                bot.ensure_game_dir()
+            else:
+                bot = BotRuntime(bid, self._next_free_slot(), cfg)
+                bot.ensure_game_dir()
+                self.bots[bid] = bot
+            launched.append(bot)
+        self._save_bots_json()
+        # Start Leader first, then Worker 3s later so Leader initializes the local world cleanly
+        await launched[0].start()
+        await asyncio.sleep(3.0)
+        await launched[1].start()
+        return {
+            "ok": True,
+            "server": srv,
+            "schematic": schem,
+            "build_layers": int(build_layers or 30),
+            "bots": [b.public_summary() for b in launched],
+        }
+
+    async def stop_overnight_2bot(self) -> dict[str, Any]:
+        for bid in ("malikhu", "biwi"):
+            if bid in self.bots:
+                await self.bots[bid].stop()
+        await self.lan_server.stop()
+        return {"ok": True, "lan_running": self.lan_server.is_running()}
+
     async def stop_all(self) -> None:
         for b in list(self.bots.values()):
             await b.stop()
+        await self.lan_server.stop()
