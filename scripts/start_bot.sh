@@ -32,18 +32,21 @@ echo "[boot] Starting CorzClient 2.0.1 Render Scale Runner (MC 1.21.11 + Fabric)
 # 1. Persistent storage wiring (/data on Render Disk if mounted & writable)
 if [ -d "${DATA_DIR}" ] && [ -w "${DATA_DIR}" ]; then
   echo "[boot] Persistent disk detected at ${DATA_DIR}"
-  mkdir -p "${DATA_DIR}/config" "${DATA_DIR}/schematics" "${DATA_DIR}/logs" "${DATA_DIR}/corz-autobuilder"
-  for sub in config schematics logs corz-autobuilder; do
+  mkdir -p "${DATA_DIR}/config" "${DATA_DIR}/mods" "${DATA_DIR}/schematics" "${DATA_DIR}/logs" "${DATA_DIR}/corz-autobuilder"
+  for sub in config mods schematics logs corz-autobuilder; do
     if [ ! -L "${MC_DIR}/${sub}" ]; then
       rm -rf "${MC_DIR}/${sub}"
       ln -s "${DATA_DIR}/${sub}" "${MC_DIR}/${sub}"
     fi
   done
 else
-  mkdir -p "${MC_DIR}/config" "${MC_DIR}/schematics" "${MC_DIR}/logs" "${MC_DIR}/corz-autobuilder"
+  mkdir -p "${MC_DIR}/config" "${MC_DIR}/mods" "${MC_DIR}/schematics" "${MC_DIR}/logs" "${MC_DIR}/corz-autobuilder"
 fi
 
-# Seed any bundled schematics without overwriting user-uploaded ones
+# Seed bundled mods & schematics without overwriting user-uploaded ones
+if [ -d "/app/defaults/mods" ]; then
+  cp -rn /app/defaults/mods/. "${MC_DIR}/mods/" 2>/dev/null || true
+fi
 if [ -d "/app/defaults/schematics" ]; then
   cp -rn /app/defaults/schematics/. "${MC_DIR}/schematics/" 2>/dev/null || true
 fi

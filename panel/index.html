@@ -124,7 +124,7 @@
   }
   .tabs {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     border-bottom: 1px solid var(--border);
     background: #0f1522;
   }
@@ -291,6 +291,7 @@
       <div class="tab active" onclick="switchTab('move', this)">Move</div>
       <div class="tab" onclick="switchTab('cmd', this)">Commands</div>
       <div class="tab" onclick="switchTab('proxy', this)">Proxy</div>
+      <div class="tab" onclick="switchTab('files', this)">Files</div>
       <div class="tab" onclick="switchTab('logs', this)">Logs</div>
     </div>
 
@@ -433,6 +434,39 @@
       </div>
     </div>
 
+
+    <!-- FILES TAB -->
+    <div id="tab-files" class="tab-body">
+      <div class="card">
+        <h4>Upload Mod (.jar) or Schematic (.litematic)</h4>
+        <div class="field">
+          <label>Target Folder</label>
+          <select id="uploadKind">
+            <option value="mods">mods/ (.jar)</option>
+            <option value="schematics">schematics/ (.litematic, .schem)</option>
+          </select>
+        </div>
+        <div class="field">
+          <input id="uploadFile" type="file" accept=".jar,.litematic,.schem,.schematic,.nbt" />
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn primary" onclick="uploadManagedFile()">Upload File</button>
+          <button class="btn" onclick="loadFiles()">Refresh</button>
+        </div>
+        <div id="uploadMsg" style="margin-top:8px;font-size:12px;font-family:var(--mono);color:var(--muted);"></div>
+      </div>
+
+      <div class="card">
+        <h4>Installed Mods (restart MC to load new .jar)</h4>
+        <div id="modsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+      </div>
+
+      <div class="card">
+        <h4>Schematics</h4>
+        <div id="schematicsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+      </div>
+    </div>
+
     <!-- LOGS TAB -->
     <div id="tab-logs" class="tab-body">
       <div class="row-between">
@@ -534,6 +568,7 @@ function switchTab(name, el) {
   document.getElementById('tab-' + name).classList.add('active');
   if (name === 'logs') fetchLogs();
   if (name === 'proxy') loadProxyForm();
+  if (name === 'files') loadFiles();
 }
 
 async function refreshStatus() {
@@ -721,6 +756,81 @@ async function restartBot() {
   const res = await api('/api/restart', { method: 'POST' });
   appendTerm(res.message || res.error || 'Restart triggered', res.ok ? 'log-line-ok' : 'log-line-err');
   setTimeout(refreshStatus, 2000);
+}
+
+
+async function loadFiles() {
+  try {
+    const data = await api('/api/files');
+    renderFileList('mods', data.mods || [], 'modsList');
+    renderFileList('schematics', data.schematics || [], 'schematicsList');
+  } catch (_) {}
+}
+
+function renderFileList(kind, items, elId) {
+  const el = document.getElementById(elId);
+  if (!items.length) {
+    el.innerHTML = '<span style="color:var(--muted)">(empty)</span>';
+    return;
+  }
+  el.innerHTML = '';
+  for (const item of items) {
+    const row = document.createElement('div');
+    row.className = 'row-between';
+    row.style.padding = '4px 6px';
+    row.style.background = '#0b101b';
+    row.style.borderRadius = '6px';
+    const mb = (item.size_bytes / (1024 * 1024)).toFixed(2);
+    const label = document.createElement('span');
+    label.textContent = `${item.name} (${mb} MB)`;
+    const del = document.createElement('button');
+    del.className = 'btn sm danger';
+    del.textContent = 'Delete';
+    del.onclick = () => deleteManagedFile(kind, item.name);
+    row.appendChild(label);
+    row.appendChild(del);
+    el.appendChild(row);
+  }
+}
+
+async function uploadManagedFile() {
+  const kind = document.getElementById('uploadKind').value;
+  const inp = document.getElementById('uploadFile');
+  const msg = document.getElementById('uploadMsg');
+  if (!inp.files || !inp.files.length) {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'Choose a file first.';
+    return;
+  }
+  const file = inp.files[0];
+  msg.style.color = 'var(--muted)';
+  msg.textContent = `Uploading ${file.name}...`;
+  try {
+    const res = await fetch(`/api/files/upload?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    });
+    const data = await res.json();
+    if (data.ok) {
+      msg.style.color = 'var(--green)';
+      msg.textContent = `Uploaded ${data.name} to ${data.kind}/` + (kind === 'mods' ? ' — click Restart MC to load it.' : '.');
+      inp.value = '';
+      loadFiles();
+    } else {
+      msg.style.color = 'var(--red)';
+      msg.textContent = data.error || 'Upload failed';
+    }
+  } catch (e) {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'Error: ' + e.message;
+  }
+}
+
+async function deleteManagedFile(kind, name) {
+  if (!confirm(`Delete ${kind}/${name}?`)) return;
+  await api('/api/files/delete', { method: 'POST', body: JSON.stringify({ kind, name }) });
+  loadFiles();
 }
 
 init();

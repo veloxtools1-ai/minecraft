@@ -61,8 +61,10 @@ RUN python3 /app/scripts/install_mc_fabric.py \
     --loader-version "${FABRIC_LOADER_VERSION}" \
     --fabric-api-version "${FABRIC_API_VERSION}"
 
-# Bundle verified CorzClient 2.0.1 JAR directly into Fabric mods/
-COPY mods/corz-client-2.0.1.jar /app/minecraft/mods/corz-client-2.0.1.jar
+# Seed any bundled mods & schematics into /app/defaults/ (start_bot.sh syncs into persistent /data)
+RUN mkdir -p /app/defaults/mods /app/defaults/schematics && \
+    cp -a "${MC_DIR}/mods/." /app/defaults/mods/ 2>/dev/null || true
+COPY mods/ /app/defaults/mods/
 COPY schematics/ /app/defaults/schematics/
 
 EXPOSE 10000

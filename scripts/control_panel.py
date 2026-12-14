@@ -200,6 +200,60 @@ async def handle_move_action(payload: dict[str, Any]) -> dict[str, Any]:
     return {"ok": False, "error": f"Unknown move action: {action}"}
 
 
+
+def _resolve_manage_dir(kind: str) -> str:
+    if kind == "mods":
+        d = os.path.join(MC_DIR, "mods")
+    elif kind == "schematics":
+        d = os.path.join(MC_DIR, "schematics")
+    else:
+        raise ValueError(f"Unsupported folder kind: {kind}")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def list_managed_files() -> dict[str, list[dict[str, Any]]]:
+    out: dict[str, list[dict[str, Any]]] = {}
+    for kind in ("mods", "schematics"):
+        d = _resolve_manage_dir(kind)
+        items = []
+        for fn in sorted(os.listdir(d)):
+            fp = os.path.join(d, fn)
+            if os.path.isfile(fp) and not fn.startswith("."):
+                items.append({"name": fn, "size_bytes": os.path.getsize(fp)})
+        out[kind] = items
+    return out
+
+
+def save_managed_file(kind: str, filename: str, raw_bytes: bytes) -> dict[str, Any]:
+    d = _resolve_manage_dir(kind)
+    safe_name = os.path.basename((filename or "").strip())
+    if not safe_name or safe_name in (".", "..") or "/" in safe_name or "\\" in safe_name:
+        raise ValueError("Invalid filename")
+    if kind == "mods" and not safe_name.lower().endswith(".jar"):
+        raise ValueError("Mods must be .jar files")
+    if kind == "schematics" and not safe_name.lower().endswith((".litematic", ".schem", ".schematic", ".nbt")):
+        raise ValueError("Schematics must be .litematic, .schem, .schematic, or .nbt")
+    dest = os.path.join(d, safe_name)
+    tmp = dest + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(raw_bytes)
+    os.replace(tmp, dest)
+    return {"ok": True, "kind": kind, "name": safe_name, "size_bytes": len(raw_bytes)}
+
+
+def delete_managed_file(kind: str, filename: str) -> dict[str, Any]:
+    d = _resolve_manage_dir(kind)
+    safe_name = os.path.basename((filename or "").strip())
+    if not safe_name or safe_name in (".", ".."):
+        raise ValueError("Invalid filename")
+    target = os.path.join(d, safe_name)
+    if not os.path.isfile(target):
+        raise FileNotFoundError(f"File not found: {safe_name}")
+    os.remove(target)
+    return {"ok": True, "kind": kind, "deleted": safe_name}
+
+
 def read_log_tail(source: str = "latest", lines: int = 80) -> list[str]:
     lines = max(1, min(400, lines))
     if source == "placement":
@@ -508,7 +562,8 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         content_len = int(headers.get("content-length", "0") or "0")
         body = b""
-        if content_len > 0 and content_len <= 1024 * 1024:
+        max_body = 100 * 1024 * 1024 if raw_target.startswith("/api/files/upload") else 1024 * 1024
+        if content_len > 0 and content_len <= max_body:
             body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
 
         parsed = urlparse(raw_target)
@@ -635,6 +690,32 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 test_cfg["server_port"] = int(data["server_port"])
             res = await st.measure_mc_ping(test_cfg)
             await send_json(writer, res)
+            return
+
+
+        if path == "/api/files" and method == "GET":
+            await send_json(writer, {"ok": True, **list_managed_files()})
+            return
+
+        if path == "/api/files/upload" and method == "POST":
+            try:
+                kind = (query.get("kind") or [""])[0]
+                fname = (query.get("name") or [""])[0]
+                res = save_managed_file(kind, fname, body)
+                await send_json(writer, res)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/files/delete" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                res = delete_managed_file(str(data.get("kind", "")), str(data.get("name", "")))
+                await send_json(writer, res)
+            except FileNotFoundError as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=404)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
             return
 
         if path == "/api/logs" and method == "GET":
