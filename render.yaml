@@ -2,6 +2,7 @@ services:
   - type: web
     name: corz-mc-bot
     runtime: docker
+    region: virginia
     plan: pro max
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
@@ -10,14 +11,13 @@ services:
       mountPath: /data
       sizeGB: 10
     envVars:
-      # --- Minecraft Account ---
+      # --- Primary Bot (add more bots anytime inside the Web Command Panel!) ---
       - key: MC_USERNAME
         sync: false
       - key: MC_UUID
         sync: false
       - key: MC_ACCESS_TOKEN
         sync: false
-      # --- Target Server (e.g. donutsmp.net:25565) ---
       - key: SERVER_HOST
         value: donutsmp.net
       - key: SERVER_PORT
@@ -27,22 +27,21 @@ services:
       # --- Authenticated SOCKS5 Proxy (host:port:user:pass — keep secret!) ---
       - key: PROXY_STRING
         sync: false
-      # --- Performance & Display (Render Scale Plan) ---
+      # --- Performance Defaults ---
       - key: JVM_XMX
-        value: 4G
+        value: 3G
       - key: LP_NUM_THREADS
-        value: "4"
+        value: "3"
       - key: MC_MAX_FPS
         value: "20"
       - key: MC_RENDER_DISTANCE
         value: "6"
-      # --- Command Panel & Live Screen (protected by PANEL_PASSWORD / VNC_PASSWORD) ---
+      # --- Command Panel Auth ---
       - key: ENABLE_NOVNC
         value: "true"
       - key: PANEL_PASSWORD
         sync: false
-      # --- Optional CorzClient Multi-Bot Role (leader / worker) ---
       - key: CORZ_ROLE
-        value: ""
+        value: leader
       - key: EXTRA_JVM_ARGS
         value: ""

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-CorzClient Render Command Panel (Zero-dependency Python 3 stdlib asyncio).
-- Serves the dark-mode web dashboard on 0.0.0.0:$PORT
-- Reverse-proxies /novnc/* (HTTP + WebSocket) to local websockify on 127.0.0.1:6080
-- Controls Minecraft movement, camera look, clicks, hotbar, and chat via xdotool
-- Runs custom commands (/ping, /proxy, /status, /restart, or any in-game /command)
-- Manages live SOCKS5 proxy switching, testing, and bot reconnects without logging secrets
+CorzClient Multi-Bot Web Command Panel (Zero-dependency Python 3 stdlib asyncio).
+- Manages 1..N live Minecraft 1.21.11 Fabric bots inside one Render service via BotManager
+- Reverse-proxies /novnc/<bot_id>/* (HTTP with Connection: close + transparent WebSocket Upgrade)
+- Controls per-bot movement, camera look, clicks, hotbar, and chat via xdotool
+- Runs custom commands (/ping, /proxy, /status, /bots, /restart, or any in-game /command)
+- Supports user-saved Custom Command Macros, Live Proxy Manager, and 300s streaming Mod/Schematic uploads
 """
 import asyncio
 import hashlib
@@ -24,36 +24,31 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+import bot_manager as bm  # noqa: E402
 import socks5_tunnel as st  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "10000"))
-NOVNC_HOST = "127.0.0.1"
-NOVNC_PORT = int(os.environ.get("NOVNC_INTERNAL_PORT", "6080"))
-MC_DIR = os.environ.get("MC_DIR", "/app/minecraft")
 PANEL_DIR = os.environ.get("PANEL_DIR", "/app/panel")
-DISPLAY = os.environ.get("DISPLAY", ":99")
 BOOT_TIME = time.time()
-
 SESSION_SECRET = secrets.token_bytes(32)
-LAST_PING: dict[str, Any] = {}
-HELD_KEYS: set[str] = set()
+
+MANAGER: bm.BotManager | None = None
 
 ALLOWED_KEYS = {
-    "w": "w",
-    "a": "a",
-    "s": "s",
-    "d": "d",
-    "space": "space",
-    "shift": "Shift_L",
-    "ctrl": "Control_L",
-    "e": "e",
-    "esc": "Escape",
-    "q": "q",
-    "f": "f",
-    "tab": "Tab",
+    "w": "w", "a": "a", "s": "s", "d": "d",
+    "space": "space", "shift": "Shift_L", "ctrl": "Control_L",
+    "e": "e", "esc": "Escape", "q": "q", "f": "f", "tab": "Tab",
     "1": "1", "2": "2", "3": "3", "4": "4", "5": "5",
     "6": "6", "7": "7", "8": "8", "9": "9",
 }
+
+DEFAULT_MACROS = [
+    {"label": "Ping", "command": "/ping"},
+    {"label": "Status", "command": "/status"},
+    {"label": "Home 1", "command": "/home 1"},
+    {"label": "Orders", "command": "/order"},
+    {"label": "Balance", "command": "/bal"},
+]
 
 
 def get_panel_password() -> str:
@@ -69,11 +64,9 @@ def is_authenticated(headers: dict[str, str]) -> bool:
     if not pw:
         return True
     expected = make_session_token(pw)
-    # Check X-Panel-Token header
     tok = headers.get("x-panel-token", "").strip()
     if tok and hmac.compare_digest(tok, expected):
         return True
-    # Check Cookie header
     cookie_hdr = headers.get("cookie", "")
     for part in cookie_hdr.split(";"):
         if "=" in part:
@@ -83,46 +76,86 @@ def is_authenticated(headers: dict[str, str]) -> bool:
     return False
 
 
-def get_mc_process_info() -> dict[str, Any]:
-    try:
-        out = subprocess.check_output(
-            ["pgrep", "-f", "net.fabricmc.loader.impl.launch.knot.KnotClient"],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        ).strip()
-        pids = [int(x) for x in out.splitlines() if x.strip().isdigit()]
-        if not pids:
-            return {"running": False, "pid": None, "rss_mb": 0}
-        pid = pids[0]
-        rss_mb = 0
+# --- Macros Persistence ---
+def _macros_path() -> str:
+    return os.path.join(bm.get_storage_root(), "macros.json")
+
+
+def load_macros() -> list[dict[str, str]]:
+    p = _macros_path()
+    if os.path.isfile(p):
         try:
-            with open(f"/proc/{pid}/status", "r", encoding="utf-8") as f:
-                for line in f:
-                    if line.startswith("VmRSS:"):
-                        kb = int(line.split()[1])
-                        rss_mb = round(kb / 1024.0, 1)
-                        break
+            data = json.load(open(p, "r", encoding="utf-8"))
+            if isinstance(data, list):
+                return data
         except Exception:
             pass
-        return {"running": True, "pid": pid, "rss_mb": rss_mb}
-    except Exception:
-        return {"running": False, "pid": None, "rss_mb": 0}
+    return list(DEFAULT_MACROS)
 
 
-def restart_mc_process() -> dict[str, Any]:
-    info = get_mc_process_info()
-    if not info["running"] or not info["pid"]:
-        return {"ok": True, "message": "Minecraft was not running; watchdog will launch it shortly."}
-    try:
-        os.kill(info["pid"], signal.SIGTERM)
-        return {"ok": True, "message": f"Sent SIGTERM to Minecraft (PID {info['pid']}); watchdog restarting in ~5s."}
-    except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+def save_macros(macros: list[dict[str, str]]) -> list[dict[str, str]]:
+    clean = []
+    for m in macros[:30]:
+        lbl = str(m.get("label", "")).strip()[:28]
+        cmd = str(m.get("command", "")).strip()[:200]
+        if lbl and cmd:
+            clean.append({"label": lbl, "command": cmd})
+    p = _macros_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(clean, f, indent=2)
+    os.replace(p + ".tmp", p)
+    return clean
 
 
-def _run_xdotool(args: list[str], timeout: float = 3.0) -> tuple[bool, str]:
+# --- Shared Mods & Schematics File Manager ---
+def _resolve_manage_dir(kind: str) -> str:
+    if kind not in ("mods", "schematics"):
+        raise ValueError(f"Unsupported folder kind: {kind}")
+    return bm.get_shared_dir(kind)
+
+
+def list_managed_files() -> dict[str, list[dict[str, Any]]]:
+    out: dict[str, list[dict[str, Any]]] = {}
+    for kind in ("mods", "schematics"):
+        d = _resolve_manage_dir(kind)
+        items = []
+        for fn in sorted(os.listdir(d)):
+            fp = os.path.join(d, fn)
+            if os.path.isfile(fp) and not fn.startswith("."):
+                items.append({"name": fn, "size_bytes": os.path.getsize(fp)})
+        out[kind] = items
+    return out
+
+
+def validate_upload_target(kind: str, filename: str) -> tuple[str, str]:
+    d = _resolve_manage_dir(kind)
+    safe_name = os.path.basename((filename or "").strip())
+    if not safe_name or safe_name in (".", "..") or "/" in safe_name or "\\" in safe_name:
+        raise ValueError("Invalid filename")
+    if kind == "mods" and not safe_name.lower().endswith(".jar"):
+        raise ValueError("Mods must be .jar files")
+    if kind == "schematics" and not safe_name.lower().endswith((".litematic", ".schem", ".schematic", ".nbt")):
+        raise ValueError("Schematics must be .litematic, .schem, .schematic, or .nbt")
+    return safe_name, os.path.join(d, safe_name)
+
+
+def delete_managed_file(kind: str, filename: str) -> dict[str, Any]:
+    d = _resolve_manage_dir(kind)
+    safe_name = os.path.basename((filename or "").strip())
+    if not safe_name or safe_name in (".", ".."):
+        raise ValueError("Invalid filename")
+    target = os.path.join(d, safe_name)
+    if not os.path.isfile(target):
+        raise FileNotFoundError(f"File not found: {safe_name}")
+    os.remove(target)
+    return {"ok": True, "kind": kind, "deleted": safe_name}
+
+
+# --- Per-Bot xdotool & Logs ---
+def _run_xdotool(bot: bm.BotRuntime, args: list[str], timeout: float = 3.0) -> tuple[bool, str]:
     env = os.environ.copy()
-    env["DISPLAY"] = DISPLAY
+    env["DISPLAY"] = bot.display
     try:
         res = subprocess.run(
             ["xdotool"] + args,
@@ -139,26 +172,26 @@ def _run_xdotool(args: list[str], timeout: float = 3.0) -> tuple[bool, str]:
         return False, str(exc)
 
 
-def _focus_mc_window() -> str | None:
-    ok, out = _run_xdotool(["search", "--name", "Minecraft"])
+def _focus_mc_window(bot: bm.BotRuntime) -> str | None:
+    ok, out = _run_xdotool(bot, ["search", "--name", "Minecraft"])
     if ok and out:
         win_id = out.splitlines()[0].strip()
         if win_id:
-            _run_xdotool(["windowactivate", win_id])
-            _run_xdotool(["windowfocus", win_id])
+            _run_xdotool(bot, ["windowactivate", win_id])
+            _run_xdotool(bot, ["windowfocus", win_id])
             return win_id
     return None
 
 
-async def handle_move_action(payload: dict[str, Any]) -> dict[str, Any]:
+async def handle_move_action(bot: bm.BotRuntime, payload: dict[str, Any]) -> dict[str, Any]:
     action = str(payload.get("action", "")).lower().strip()
     if action == "release_all":
-        for k in list(HELD_KEYS) + ["w", "a", "s", "d", "space", "Shift_L", "Control_L"]:
-            _run_xdotool(["keyup", k])
-        HELD_KEYS.clear()
-        return {"ok": True, "action": "release_all"}
+        for k in list(bot.held_keys) + ["w", "a", "s", "d", "space", "Shift_L", "Control_L"]:
+            _run_xdotool(bot, ["keyup", k])
+        bot.held_keys.clear()
+        return {"ok": True, "action": "release_all", "bot_id": bot.bot_id}
 
-    _focus_mc_window()
+    _focus_mc_window(bot)
 
     if action in ("down", "up", "tap", "pulse"):
         key_name = str(payload.get("key", "")).lower().strip()
@@ -166,100 +199,48 @@ async def handle_move_action(payload: dict[str, Any]) -> dict[str, Any]:
         if not xkey:
             return {"ok": False, "error": f"Unsupported key: {key_name}"}
         if action == "down":
-            ok, msg = _run_xdotool(["keydown", xkey])
+            ok, msg = _run_xdotool(bot, ["keydown", xkey])
             if ok:
-                HELD_KEYS.add(xkey)
+                bot.held_keys.add(xkey)
             return {"ok": ok, "key": key_name, "action": "down", "detail": msg}
         if action == "up":
-            ok, msg = _run_xdotool(["keyup", xkey])
-            HELD_KEYS.discard(xkey)
+            ok, msg = _run_xdotool(bot, ["keyup", xkey])
+            bot.held_keys.discard(xkey)
             return {"ok": ok, "key": key_name, "action": "up", "detail": msg}
         if action == "tap":
-            ok, msg = _run_xdotool(["key", "--delay", "40", xkey])
+            ok, msg = _run_xdotool(bot, ["key", "--delay", "40", xkey])
             return {"ok": ok, "key": key_name, "action": "tap", "detail": msg}
         if action == "pulse":
             dur_ms = max(50, min(3000, int(payload.get("duration_ms", 350))))
-            ok, msg = _run_xdotool(["keydown", xkey])
+            ok, msg = _run_xdotool(bot, ["keydown", xkey])
             if ok:
                 await asyncio.sleep(dur_ms / 1000.0)
-                _run_xdotool(["keyup", xkey])
+                _run_xdotool(bot, ["keyup", xkey])
             return {"ok": ok, "key": key_name, "action": "pulse", "duration_ms": dur_ms, "detail": msg}
 
     if action == "click":
         btn = str(payload.get("button", "left")).lower()
         btn_num = "1" if btn == "left" else "3"
-        ok, msg = _run_xdotool(["click", btn_num])
+        ok, msg = _run_xdotool(bot, ["click", btn_num])
         return {"ok": ok, "action": "click", "button": btn, "detail": msg}
 
     if action == "look":
         dx = max(-400, min(400, int(payload.get("dx", 0))))
         dy = max(-300, min(300, int(payload.get("dy", 0))))
-        ok, msg = _run_xdotool(["mousemove_relative", "--", str(dx), str(dy)])
+        ok, msg = _run_xdotool(bot, ["mousemove_relative", "--", str(dx), str(dy)])
         return {"ok": ok, "action": "look", "dx": dx, "dy": dy, "detail": msg}
 
     return {"ok": False, "error": f"Unknown move action: {action}"}
 
 
-
-def _resolve_manage_dir(kind: str) -> str:
-    if kind == "mods":
-        d = os.path.join(MC_DIR, "mods")
-    elif kind == "schematics":
-        d = os.path.join(MC_DIR, "schematics")
-    else:
-        raise ValueError(f"Unsupported folder kind: {kind}")
-    os.makedirs(d, exist_ok=True)
-    return d
-
-
-def list_managed_files() -> dict[str, list[dict[str, Any]]]:
-    out: dict[str, list[dict[str, Any]]] = {}
-    for kind in ("mods", "schematics"):
-        d = _resolve_manage_dir(kind)
-        items = []
-        for fn in sorted(os.listdir(d)):
-            fp = os.path.join(d, fn)
-            if os.path.isfile(fp) and not fn.startswith("."):
-                items.append({"name": fn, "size_bytes": os.path.getsize(fp)})
-        out[kind] = items
-    return out
-
-
-def save_managed_file(kind: str, filename: str, raw_bytes: bytes) -> dict[str, Any]:
-    d = _resolve_manage_dir(kind)
-    safe_name = os.path.basename((filename or "").strip())
-    if not safe_name or safe_name in (".", "..") or "/" in safe_name or "\\" in safe_name:
-        raise ValueError("Invalid filename")
-    if kind == "mods" and not safe_name.lower().endswith(".jar"):
-        raise ValueError("Mods must be .jar files")
-    if kind == "schematics" and not safe_name.lower().endswith((".litematic", ".schem", ".schematic", ".nbt")):
-        raise ValueError("Schematics must be .litematic, .schem, .schematic, or .nbt")
-    dest = os.path.join(d, safe_name)
-    tmp = dest + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(raw_bytes)
-    os.replace(tmp, dest)
-    return {"ok": True, "kind": kind, "name": safe_name, "size_bytes": len(raw_bytes)}
-
-
-def delete_managed_file(kind: str, filename: str) -> dict[str, Any]:
-    d = _resolve_manage_dir(kind)
-    safe_name = os.path.basename((filename or "").strip())
-    if not safe_name or safe_name in (".", ".."):
-        raise ValueError("Invalid filename")
-    target = os.path.join(d, safe_name)
-    if not os.path.isfile(target):
-        raise FileNotFoundError(f"File not found: {safe_name}")
-    os.remove(target)
-    return {"ok": True, "kind": kind, "deleted": safe_name}
-
-
-def read_log_tail(source: str = "latest", lines: int = 80) -> list[str]:
+def read_log_tail(bot: bm.BotRuntime, source: str = "latest", lines: int = 80) -> list[str]:
     lines = max(1, min(400, lines))
     if source == "placement":
-        path = os.path.join(MC_DIR, "corz-autobuilder", "placement-debug-latest.log")
+        path = os.path.join(bot.game_dir, "corz-autobuilder", "placement-debug-latest.log")
+    elif source == "stdout":
+        path = os.path.join(bot.game_dir, "logs", "stdout.log")
     else:
-        path = os.path.join(MC_DIR, "logs", "latest.log")
+        path = os.path.join(bot.game_dir, "logs", "latest.log")
     if not os.path.isfile(path):
         return []
     try:
@@ -272,34 +253,31 @@ def read_log_tail(source: str = "latest", lines: int = 80) -> list[str]:
         return []
 
 
-async def send_ingame_chat(message: str) -> dict[str, Any]:
+async def send_ingame_chat(bot: bm.BotRuntime, message: str) -> dict[str, Any]:
     msg = (message or "").replace("\r", " ").replace("\n", " ").strip()
     if not msg:
         return {"ok": False, "error": "Empty message"}
     if len(msg) > 250:
         msg = msg[:250]
 
-    before_chat = read_log_tail("chat", 5)
+    before_chat = read_log_tail(bot, "chat", 5)
     before_tail = before_chat[-1] if before_chat else ""
 
-    _focus_mc_window()
-    # Open chat with 't', wait briefly, type message, press Return
-    ok1, err1 = _run_xdotool(["key", "--clearmodifiers", "t"])
+    _focus_mc_window(bot)
+    ok1, err1 = _run_xdotool(bot, ["key", "--clearmodifiers", "t"])
     if not ok1:
         return {"ok": False, "error": f"Failed to open chat: {err1}"}
     await asyncio.sleep(0.12)
-    ok2, err2 = _run_xdotool(["type", "--clearmodifiers", "--delay", "12", "--", msg], timeout=8.0)
+    ok2, err2 = _run_xdotool(bot, ["type", "--clearmodifiers", "--delay", "12", "--", msg], timeout=8.0)
     if not ok2:
         return {"ok": False, "error": f"Failed to type command: {err2}"}
     await asyncio.sleep(0.08)
-    ok3, err3 = _run_xdotool(["key", "--clearmodifiers", "Return"])
+    ok3, err3 = _run_xdotool(bot, ["key", "--clearmodifiers", "Return"])
     if not ok3:
         return {"ok": False, "error": f"Failed to submit chat: {err3}"}
 
-    # Wait briefly for any immediate server chat response to appear in latest.log
     await asyncio.sleep(0.75)
-    after_chat = read_log_tail("chat", 10)
-    new_lines: list[str] = []
+    after_chat = read_log_tail(bot, "chat", 10)
     if before_tail and before_tail in after_chat:
         idx = len(after_chat) - 1 - after_chat[::-1].index(before_tail)
         new_lines = after_chat[idx + 1:]
@@ -309,164 +287,90 @@ async def send_ingame_chat(message: str) -> dict[str, Any]:
     return {"ok": True, "sent": msg, "replies": new_lines}
 
 
-def save_runtime_proxy_config(update: dict[str, Any]) -> dict[str, Any]:
-    cur = st.load_effective_config()
-    if "enabled" in update:
-        cur["enabled"] = bool(update["enabled"])
-    if "proxy_string" in update and isinstance(update["proxy_string"], str):
-        raw = update["proxy_string"].strip()
-        if raw:
-            ph, pp, pu, pw = st.parse_proxy_string(raw)
-            cur["proxy_host"] = ph
-            cur["proxy_port"] = pp
-            cur["proxy_user"] = pu
-            cur["proxy_pass"] = pw
-            cur["enabled"] = True
-    else:
-        if "proxy_host" in update and update["proxy_host"] is not None:
-            cur["proxy_host"] = str(update["proxy_host"]).strip()
-        if "proxy_port" in update and update["proxy_port"]:
-            cur["proxy_port"] = int(update["proxy_port"])
-        if "proxy_user" in update and update["proxy_user"] is not None:
-            cur["proxy_user"] = str(update["proxy_user"])
-        if "proxy_pass" in update and update["proxy_pass"] not in (None, ""):
-            cur["proxy_pass"] = str(update["proxy_pass"])
-
-    if "server_host" in update and update["server_host"]:
-        cur["server_host"] = str(update["server_host"]).strip()
-    if "server_port" in update and update["server_port"]:
-        cur["server_port"] = int(update["server_port"])
-
-    if cur["enabled"] and not cur["proxy_host"]:
-        raise ValueError("Proxy host is required when proxy is enabled.")
-
-    path = st.get_runtime_config_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp_path = path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8") as f:
-        json.dump(cur, f, indent=2)
-    os.chmod(tmp_path, 0o600)
-    os.replace(tmp_path, path)
-    return cur
-
-
-async def handle_custom_command(cmd_raw: str, force_ingame: bool = False) -> dict[str, Any]:
-    global LAST_PING
+async def handle_custom_command(bot: bm.BotRuntime, cmd_raw: str, force_ingame: bool = False) -> dict[str, Any]:
+    assert MANAGER is not None
     cmd = (cmd_raw or "").strip()
     if not cmd:
         return {"ok": False, "error": "Command cannot be empty."}
-
     lower = cmd.lower()
 
     if not force_ingame:
-        # Built-in /ping
         if lower == "/ping" or lower.startswith("/ping "):
-            res = await st.measure_mc_ping()
-            LAST_PING = res
+            res = await st.measure_mc_ping(bot.get_effective_proxy_cfg())
+            bot.last_ping = res
             in_game_replies: list[str] = []
             if "--ingame" in lower or "ingame" in lower:
-                ig = await send_ingame_chat("/ping")
+                ig = await send_ingame_chat(bot, "/ping")
                 in_game_replies = ig.get("replies", [])
             if res.get("ok"):
                 slp = res.get("slp") or {}
-                players_txt = ""
-                if slp.get("players_online") is not None:
-                    players_txt = f" | Players: {slp['players_online']}/{slp.get('players_max', '?')}"
+                players_txt = f" | Players: {slp['players_online']}/{slp.get('players_max', '?')}" if slp.get("players_online") is not None else ""
                 ver_txt = f" | Version: {slp['version']}" if slp.get("version") else ""
-                summary = (
-                    f"PONG {res['ping_ms']} ms (connect {res['connect_ms']} ms) -> "
-                    f"{res['target']} via {res['via']}{players_txt}{ver_txt}"
-                )
+                summary = f"[{bot.bot_id}] PONG {res['ping_ms']} ms (connect {res['connect_ms']} ms) -> {res['target']} via {res['via']}{players_txt}{ver_txt}"
             else:
-                summary = f"PING FAILED -> {res.get('target')} via {res.get('via')}: {res.get('error')}"
-            return {
-                "ok": bool(res.get("ok")),
-                "type": "ping",
-                "output": summary,
-                "ping": res,
-                "in_game_replies": in_game_replies,
-            }
+                summary = f"[{bot.bot_id}] PING FAILED -> {res.get('target')} via {res.get('via')}: {res.get('error')}"
+            return {"ok": bool(res.get("ok")), "type": "ping", "output": summary, "ping": res, "in_game_replies": in_game_replies}
 
-        # Built-in /proxy
         if lower == "/proxy" or lower.startswith("/proxy "):
             arg = cmd[6:].strip()
             if not arg or arg.lower() == "status":
-                pub = st.safe_public_config(st.load_effective_config())
+                pub = st.safe_public_config(bot.get_effective_proxy_cfg())
                 mode = f"ON ({pub['proxy_host']}:{pub['proxy_port']}, auth={'yes' if pub['proxy_user'] or pub['has_password'] else 'no'})" if pub["enabled"] else "OFF (Direct)"
-                return {
-                    "ok": True,
-                    "type": "proxy",
-                    "output": f"Proxy: {mode} -> Target: {pub['server_host']}:{pub['server_port']}",
-                    "proxy": pub,
-                }
+                return {"ok": True, "type": "proxy", "output": f"[{bot.bot_id}] Proxy: {mode} -> Target: {pub['server_host']}:{pub['server_port']}", "proxy": pub}
             if arg.lower() in ("off", "disable", "direct"):
-                cfg = save_runtime_proxy_config({"enabled": False})
-                pub = st.safe_public_config(cfg)
-                return {
-                    "ok": True,
-                    "type": "proxy",
-                    "output": "Proxy set to OFF (Direct). Run /restart to reconnect Minecraft directly.",
-                    "proxy": pub,
-                }
+                MANAGER.update_bot_proxy(bot.bot_id, {"enabled": False})
+                pub = st.safe_public_config(bot.get_effective_proxy_cfg())
+                return {"ok": True, "type": "proxy", "output": f"[{bot.bot_id}] Proxy set to OFF (Direct). Run /restart to reconnect.", "proxy": pub}
             if arg.lower() == "test":
-                res = await st.measure_mc_ping()
-                LAST_PING = res
-                msg = f"Proxy Test OK: {res['ping_ms']} ms via {res['via']}" if res.get("ok") else f"Proxy Test FAILED: {res.get('error')}"
+                res = await st.measure_mc_ping(bot.get_effective_proxy_cfg())
+                bot.last_ping = res
+                msg = f"[{bot.bot_id}] Proxy Test OK: {res['ping_ms']} ms via {res['via']}" if res.get("ok") else f"[{bot.bot_id}] Proxy Test FAILED: {res.get('error')}"
                 return {"ok": bool(res.get("ok")), "type": "proxy_test", "output": msg, "ping": res}
             try:
-                cfg = save_runtime_proxy_config({"proxy_string": arg, "enabled": True})
-                pub = st.safe_public_config(cfg)
-                return {
-                    "ok": True,
-                    "type": "proxy",
-                    "output": f"Proxy updated to {pub['proxy_host']}:{pub['proxy_port']} (auth={'yes' if pub['proxy_user'] or pub['has_password'] else 'no'}). Run /restart to reconnect.",
-                    "proxy": pub,
-                }
+                MANAGER.update_bot_proxy(bot.bot_id, {"proxy_string": arg, "enabled": True})
+                pub = st.safe_public_config(bot.get_effective_proxy_cfg())
+                return {"ok": True, "type": "proxy", "output": f"[{bot.bot_id}] Proxy updated to {pub['proxy_host']}:{pub['proxy_port']}. Run /restart to reconnect.", "proxy": pub}
             except Exception as exc:
                 return {"ok": False, "type": "proxy", "output": f"Invalid proxy format: {exc}"}
 
-        # Built-in /status
         if lower == "/status":
-            mc = get_mc_process_info()
-            pub = st.safe_public_config(st.load_effective_config())
-            uptime_s = int(time.time() - BOOT_TIME)
-            mode = f"SOCKS5 {pub['proxy_host']}:{pub['proxy_port']}" if pub["enabled"] else "Direct"
+            s = bot.public_summary()
+            mode = f"SOCKS5 {s['proxy']['proxy_host']}:{s['proxy']['proxy_port']}" if s["proxy"]["enabled"] else "Direct"
             return {
                 "ok": True,
                 "type": "status",
-                "output": (
-                    f"MC: {'RUNNING' if mc['running'] else 'STOPPED'} (PID={mc['pid']}, RSS={mc['rss_mb']} MB) | "
-                    f"Uptime: {uptime_s}s | Target: {pub['server_host']}:{pub['server_port']} via {mode}"
-                ),
+                "output": f"[{bot.bot_id}] {s['username']} | MC: {'RUNNING' if s['mc_running'] else 'STOPPED'} (PID={s['mc_pid']}, RSS={s['rss_mb']} MB) | Target: {s['proxy']['server_host']}:{s['proxy']['server_port']} via {mode}",
             }
 
-        # Built-in /restart
-        if lower == "/restart":
-            r = restart_mc_process()
-            return {"ok": r["ok"], "type": "restart", "output": r.get("message") or r.get("error", "")}
+        if lower == "/bots":
+            lines = []
+            for b in MANAGER.list_bots():
+                st_txt = "ONLINE" if b["mc_running"] else ("BOOTING" if b["running"] else "STOPPED")
+                lines.append(f"- {b['id']} ({b['username']}) [{st_txt}] role={b['role'] or 'none'} RAM={b['rss_mb']}MB/{b['jvm_xmx']}")
+            return {"ok": True, "type": "bots", "output": "\n".join(lines)}
 
-        # Built-in /help
+        if lower == "/restart":
+            r = await bot.restart_mc()
+            return {"ok": r["ok"], "type": "restart", "output": r.get("message", "")}
+
         if lower == "/help":
             return {
                 "ok": True,
                 "type": "help",
-                "output": (
-                    "Panel commands: /ping (real latency), /ping --ingame, /proxy (status|off|test|host:port:user:pass), "
-                    "/status, /restart. Any other command (/home 1, /order, /bal, chat) is sent directly into Minecraft."
-                ),
+                "output": "Panel commands: /ping, /ping --ingame, /proxy (status|off|test|host:port:user:pass), /status, /bots, /restart. Any other text or /command is sent straight into the selected bot's Minecraft chat.",
             }
 
-    # Forward anything else directly into Minecraft chat
-    res = await send_ingame_chat(cmd)
+    res = await send_ingame_chat(bot, cmd)
     if not res.get("ok"):
-        return {"ok": False, "type": "ingame", "output": f"Failed to send in-game: {res.get('error')}"}
+        return {"ok": False, "type": "ingame", "output": f"[{bot.bot_id}] Failed to send in-game: {res.get('error')}"}
     replies = res.get("replies") or []
-    out_txt = f"Sent in-game: {cmd}"
+    out_txt = f"[{bot.bot_id}] Sent: {cmd}"
     if replies:
         out_txt += "\n" + "\n".join(replies)
     return {"ok": True, "type": "ingame", "output": out_txt, "replies": replies}
 
 
+# --- HTTP + Transparent WebSocket Helpers ---
 async def send_http_response(
     writer: asyncio.StreamWriter,
     status: int,
@@ -485,8 +389,7 @@ async def send_http_response(
     if extra_headers:
         for k, v in extra_headers:
             hdrs.append(f"{k}: {v}")
-    raw = ("\r\n".join(hdrs) + "\r\n\r\n").encode("utf-8") + body
-    writer.write(raw)
+    writer.write(("\r\n".join(hdrs) + "\r\n\r\n").encode("utf-8") + body)
     await writer.drain()
     writer.close()
 
@@ -497,45 +400,84 @@ async def send_json(
     status: int = 200,
     extra_headers: list[tuple[str, str]] | None = None,
 ) -> None:
-    reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 500: "Internal Server Error"}.get(status, "OK")
+    reason = {200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 413: "Payload Too Large", 500: "Internal Server Error"}.get(status, "OK")
     await send_http_response(writer, status, reason, json.dumps(data).encode("utf-8"), extra_headers=extra_headers)
 
 
 async def proxy_to_novnc(
+    novnc_port: int,
     method: str,
-    raw_target: str,
+    upstream_target: str,
     http_ver: str,
+    headers: dict[str, str],
     raw_header_lines: list[bytes],
-    initial_body: bytes,
     c_reader: asyncio.StreamReader,
     c_writer: asyncio.StreamWriter,
 ) -> None:
-    stripped = raw_target[len("/novnc"):] or "/"
+    is_ws = headers.get("upgrade", "").lower() == "websocket"
     try:
         u_reader, u_writer = await asyncio.wait_for(
-            asyncio.open_connection(NOVNC_HOST, NOVNC_PORT), timeout=5.0
+            asyncio.open_connection("127.0.0.1", novnc_port), timeout=5.0
         )
     except Exception as exc:
         await send_http_response(
             c_writer, 502, "Bad Gateway",
-            f"noVNC backend unavailable: {exc}".encode("utf-8"),
+            f"noVNC backend (:{novnc_port}) unavailable: {exc}".encode("utf-8"),
             content_type="text/plain; charset=utf-8",
         )
         return
 
-    req_head = f"{method} {stripped} {http_ver}\r\n".encode("latin-1")
+    req_head = f"{method} {upstream_target} {http_ver}\r\n".encode("latin-1")
     for line in raw_header_lines:
-        if line.lower().startswith(b"host:"):
-            req_head += f"Host: {NOVNC_HOST}:{NOVNC_PORT}\r\n".encode("latin-1")
+        low = line.lower()
+        if low.startswith(b"host:"):
+            req_head += f"Host: 127.0.0.1:{novnc_port}\r\n".encode("latin-1")
+        elif not is_ws and low.startswith(b"connection:"):
+            continue
         else:
             req_head += line + b"\r\n"
+    if not is_ws:
+        req_head += b"Connection: close\r\n"
     req_head += b"\r\n"
-    u_writer.write(req_head + initial_body)
+    u_writer.write(req_head)
     await u_writer.drain()
-    await asyncio.gather(st.pipe(c_reader, u_writer), st.pipe(u_reader, c_writer))
+
+    if is_ws:
+        await asyncio.gather(st.pipe(c_reader, u_writer), st.pipe(u_reader, c_writer))
+    else:
+        await st.pipe(u_reader, c_writer)
+        try:
+            u_writer.close()
+        except Exception:
+            pass
+
+
+async def stream_upload_to_disk(reader: asyncio.StreamReader, content_len: int, dest_path: str) -> int:
+    tmp_path = dest_path + ".tmp"
+    remaining = content_len
+    written = 0
+    try:
+        with open(tmp_path, "wb") as f:
+            while remaining > 0:
+                chunk = await asyncio.wait_for(reader.read(min(65536, remaining)), timeout=300.0)
+                if not chunk:
+                    raise EOFError("Client disconnected during upload")
+                f.write(chunk)
+                remaining -= len(chunk)
+                written += len(chunk)
+        os.replace(tmp_path, dest_path)
+        return written
+    except Exception:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+        raise
 
 
 async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    assert MANAGER is not None
     try:
         req_line_b = await asyncio.wait_for(reader.readline(), timeout=15.0)
         if not req_line_b:
@@ -560,33 +502,32 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 k, v = clean.decode("latin-1").split(":", 1)
                 headers[k.strip().lower()] = v.strip()
 
-        content_len = int(headers.get("content-length", "0") or "0")
-        body = b""
-        max_body = 100 * 1024 * 1024 if raw_target.startswith("/api/files/upload") else 1024 * 1024
-        if content_len > 0 and content_len <= max_body:
-            body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
-
         parsed = urlparse(raw_target)
         path = parsed.path
         query = parse_qs(parsed.query)
+        content_len = int(headers.get("content-length", "0") or "0")
 
-        # Public health check for Render
+        # 1. Public health check
         if path == "/health":
-            await send_json(writer, {"ok": True, "uptime_s": int(time.time() - BOOT_TIME)})
+            await send_json(writer, {"ok": True, "uptime_s": int(time.time() - BOOT_TIME), "bots": len(MANAGER.bots)})
             return
 
-        # Login endpoint
+        # 2. Auth endpoints (read small JSON body)
+        if path == "/api/auth-status":
+            await send_json(writer, {
+                "auth_required": bool(get_panel_password()),
+                "authenticated": is_authenticated(headers),
+            })
+            return
+
         if path == "/api/login" and method == "POST":
+            body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0) if (0 < content_len <= 65536) else b""
             pw = get_panel_password()
             if not pw:
                 await send_json(writer, {"ok": True, "auth_required": False})
                 return
-            try:
-                data = json.loads(body.decode("utf-8") or "{}")
-            except Exception:
-                data = {}
-            candidate = str(data.get("password", "")).strip()
-            if hmac.compare_digest(candidate, pw):
+            data = json.loads(body.decode("utf-8") or "{}")
+            if hmac.compare_digest(str(data.get("password", "")).strip(), pw):
                 tok = make_session_token(pw)
                 cookie = f"corz_panel_session={tok}; Path=/; HttpOnly; SameSite=Lax"
                 await send_json(writer, {"ok": True}, extra_headers=[("Set-Cookie", cookie)])
@@ -594,79 +535,157 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 await send_json(writer, {"ok": False, "error": "Invalid password"}, status=401)
             return
 
-        if path == "/api/auth-status":
-            pw_required = bool(get_panel_password())
-            await send_json(writer, {
-                "auth_required": pw_required,
-                "authenticated": is_authenticated(headers),
-            })
-            return
-
-        # Serve main dashboard HTML (handles login gate in UI)
+        # 3. Main Dashboard HTML
         if path in ("/", "/index.html") and method == "GET":
-            index_path = os.path.join(PANEL_DIR, "index.html")
-            if os.path.isfile(index_path):
-                with open(index_path, "rb") as f:
-                    html = f.read()
-                await send_http_response(writer, 200, "OK", html, "text/html; charset=utf-8")
+            idx = os.path.join(PANEL_DIR, "index.html")
+            if os.path.isfile(idx):
+                await send_http_response(writer, 200, "OK", open(idx, "rb").read(), "text/html; charset=utf-8")
             else:
                 await send_http_response(writer, 404, "Not Found", b"Panel HTML missing", "text/plain")
             return
 
-        # All remaining endpoints (/novnc/* and /api/*) require authentication if password is set
+        # 4. Auth Gate for everything else
         if not is_authenticated(headers):
             await send_json(writer, {"ok": False, "error": "Authentication required"}, status=401)
             return
 
-        # Reverse-proxy /novnc/* (HTTP + WebSocket)
-        if path.startswith("/novnc/") or path == "/novnc":
-            await proxy_to_novnc(method, raw_target, http_ver, raw_header_lines, body, reader, writer)
+        # 5. Streaming File Upload (up to 150 MB, 300s timeout, zero RAM buffering)
+        if path == "/api/files/upload" and method == "POST":
+            if content_len <= 0 or content_len > 150 * 1024 * 1024:
+                await send_json(writer, {"ok": False, "error": "File size must be between 1 byte and 150 MB"}, status=413)
+                return
+            try:
+                kind = (query.get("kind") or [""])[0]
+                fname = (query.get("name") or [""])[0]
+                safe_name, dest_path = validate_upload_target(kind, fname)
+                written = await stream_upload_to_disk(reader, content_len, dest_path)
+                await send_json(writer, {"ok": True, "kind": kind, "name": safe_name, "size_bytes": written})
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
             return
 
-        # --- API ROUTES ---
+        # 6. Per-Bot noVNC Reverse Proxy: /novnc/<bot_id>/<rest> (or legacy /novnc/<rest>)
+        if path.startswith("/novnc/"):
+            rest = raw_target[len("/novnc/"):]
+            seg = rest.split("/", 1)[0].split("?", 1)[0]
+            if seg in MANAGER.bots:
+                bot = MANAGER.bots[seg]
+                upstream = "/" + rest.split("/", 1)[1] if "/" in rest else "/"
+            else:
+                bot = MANAGER.get_bot()
+                upstream = "/" + rest
+            override_port = os.environ.get("NOVNC_INTERNAL_PORT_OVERRIDE")
+            novnc_port = int(override_port) if override_port else bot.novnc_port
+            await proxy_to_novnc(novnc_port, method, upstream, http_ver, headers, raw_header_lines, reader, writer)
+            return
+
+        # Read standard JSON body for remaining API endpoints
+        body = b""
+        if content_len > 0:
+            if content_len > 1024 * 1024:
+                await send_json(writer, {"ok": False, "error": "Payload too large"}, status=413)
+                return
+            body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
+
+        # --- MULTI-BOT ROUTES ---
+        if path == "/api/bots" and method == "GET":
+            await send_json(writer, {"ok": True, "uptime_s": int(time.time() - BOOT_TIME), "bots": MANAGER.list_bots(), "system_mem": bm.get_system_mem()})
+            return
+
+        if path == "/api/bots" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                bot = await MANAGER.create_bot(data)
+                await send_json(writer, {"ok": True, "bot": bot.public_summary()})
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path.startswith("/api/bots/"):
+            sub = path[len("/api/bots/"):].strip("/").split("/")
+            bid = sub[0]
+            act = sub[1] if len(sub) > 1 else ""
+            if bid not in MANAGER.bots:
+                await send_json(writer, {"ok": False, "error": f"Bot not found: {bid}"}, status=404)
+                return
+            bot = MANAGER.bots[bid]
+            if method == "PUT" and not act:
+                try:
+                    data = json.loads(body.decode("utf-8") or "{}")
+                    MANAGER.update_bot(bid, data)
+                    if data.get("restart"):
+                        await bot.restart_mc()
+                    await send_json(writer, {"ok": True, "bot": bot.public_summary()})
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+                return
+            if method == "DELETE" and not act:
+                try:
+                    await MANAGER.delete_bot(bid)
+                    await send_json(writer, {"ok": True, "deleted": bid})
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+                return
+            if method == "POST" and act == "start":
+                await bot.start()
+                await send_json(writer, {"ok": True, "bot": bot.public_summary()})
+                return
+            if method == "POST" and act == "stop":
+                await bot.stop()
+                await send_json(writer, {"ok": True, "bot": bot.public_summary()})
+                return
+            if method == "POST" and act == "restart":
+                res = await bot.restart_mc()
+                await send_json(writer, {**res, "bot": bot.public_summary()})
+                return
+
+        # Helper to resolve selected bot_id from query or JSON body
+        def resolve_bot(data_obj: dict[str, Any] | None = None) -> bm.BotRuntime:
+            bid = (query.get("bot_id") or [None])[0]
+            if not bid and data_obj:
+                bid = data_obj.get("bot_id")
+            return MANAGER.get_bot(bid)
+
         if path == "/api/status" and method == "GET":
-            mc = get_mc_process_info()
-            cfg = st.safe_public_config(st.load_effective_config())
+            bot = resolve_bot()
             await send_json(writer, {
                 "ok": True,
                 "uptime_s": int(time.time() - BOOT_TIME),
-                "username": os.environ.get("MC_USERNAME", "CorzBot"),
-                "mc": mc,
-                "proxy": cfg,
-                "last_ping": LAST_PING,
-                "novnc_enabled": os.environ.get("ENABLE_NOVNC", "true").lower() == "true",
-                "vnc_password_set": bool(os.environ.get("VNC_PASSWORD", "").strip()),
+                "bot": bot.public_summary(),
+                "bots": MANAGER.list_bots(),
+                "system_mem": bm.get_system_mem(),
             })
             return
 
         if path == "/api/move" and method == "POST":
             data = json.loads(body.decode("utf-8") or "{}")
-            res = await handle_move_action(data)
+            bot = resolve_bot(data)
+            res = await handle_move_action(bot, data)
             await send_json(writer, res, status=200 if res.get("ok") else 400)
             return
 
         if path == "/api/command" and method == "POST":
             data = json.loads(body.decode("utf-8") or "{}")
-            cmd = str(data.get("command", ""))
-            force_ig = bool(data.get("in_game", False))
-            res = await handle_custom_command(cmd, force_ingame=force_ig)
+            bot = resolve_bot(data)
+            res = await handle_custom_command(bot, str(data.get("command", "")), force_ingame=bool(data.get("in_game", False)))
             await send_json(writer, res)
             return
 
         if path == "/api/proxy" and method == "GET":
-            await send_json(writer, {"ok": True, "proxy": st.safe_public_config(st.load_effective_config())})
+            bot = resolve_bot()
+            await send_json(writer, {"ok": True, "bot_id": bot.bot_id, "proxy": st.safe_public_config(bot.get_effective_proxy_cfg())})
             return
 
         if path == "/api/proxy" and method == "POST":
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
-                cfg = save_runtime_proxy_config(data)
-                restarted = None
-                if data.get("reconnect"):
-                    restarted = restart_mc_process()
+                bot = resolve_bot(data)
+                MANAGER.update_bot_proxy(bot.bot_id, data)
+                restarted = await bot.restart_mc() if data.get("reconnect") else None
                 await send_json(writer, {
                     "ok": True,
-                    "proxy": st.safe_public_config(cfg),
+                    "bot_id": bot.bot_id,
+                    "proxy": st.safe_public_config(bot.get_effective_proxy_cfg()),
                     "reconnect": restarted,
                 })
             except Exception as exc:
@@ -674,11 +693,9 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             return
 
         if path == "/api/proxy/test" and method == "POST":
-            try:
-                data = json.loads(body.decode("utf-8") or "{}")
-            except Exception:
-                data = {}
-            test_cfg = st.load_effective_config()
+            data = json.loads(body.decode("utf-8") or "{}")
+            bot = resolve_bot(data)
+            test_cfg = bot.get_effective_proxy_cfg()
             if data.get("proxy_string"):
                 ph, pp, pu, pw = st.parse_proxy_string(str(data["proxy_string"]))
                 test_cfg.update(enabled=True, proxy_host=ph, proxy_port=pp, proxy_user=pu, proxy_pass=pw)
@@ -692,19 +709,18 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, res)
             return
 
+        if path == "/api/macros" and method == "GET":
+            await send_json(writer, {"ok": True, "macros": load_macros()})
+            return
+
+        if path == "/api/macros" and method == "POST":
+            data = json.loads(body.decode("utf-8") or "{}")
+            macros = save_macros(data.get("macros") or [])
+            await send_json(writer, {"ok": True, "macros": macros})
+            return
 
         if path == "/api/files" and method == "GET":
             await send_json(writer, {"ok": True, **list_managed_files()})
-            return
-
-        if path == "/api/files/upload" and method == "POST":
-            try:
-                kind = (query.get("kind") or [""])[0]
-                fname = (query.get("name") or [""])[0]
-                res = save_managed_file(kind, fname, body)
-                await send_json(writer, res)
-            except Exception as exc:
-                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
             return
 
         if path == "/api/files/delete" and method == "POST":
@@ -719,13 +735,16 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             return
 
         if path == "/api/logs" and method == "GET":
+            bot = resolve_bot()
             src = (query.get("source") or ["latest"])[0]
-            ln = int((query.get("lines") or ["80"])[0])
-            await send_json(writer, {"ok": True, "source": src, "lines": read_log_tail(src, ln)})
+            ln = int((query.get("lines") or ["100"])[0])
+            await send_json(writer, {"ok": True, "bot_id": bot.bot_id, "source": src, "lines": read_log_tail(bot, src, ln)})
             return
 
         if path == "/api/restart" and method == "POST":
-            res = restart_mc_process()
+            data = json.loads(body.decode("utf-8") or "{}") if body else {}
+            bot = resolve_bot(data)
+            res = await bot.restart_mc()
             await send_json(writer, res)
             return
 
@@ -741,11 +760,30 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
 
 async def main() -> None:
+    global MANAGER
+    MANAGER = bm.BotManager()
+
+    loop = asyncio.get_running_loop()
+    stop_event = asyncio.Event()
+
+    def _on_signal() -> None:
+        stop_event.set()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, _on_signal)
+        except NotImplementedError:
+            pass
+
+    if os.environ.get("SKIP_AUTO_START_BOTS", "false").lower() != "true":
+        await MANAGER.start_auto_bots()
+
     server = await asyncio.start_server(handle_http_client, "0.0.0.0", PORT)
-    pw_state = "password-protected" if get_panel_password() else "NO PASSWORD SET (set PANEL_PASSWORD or VNC_PASSWORD)"
-    print(f"[control-panel] CorzClient Command Panel listening on 0.0.0.0:{PORT} ({pw_state})", flush=True)
+    pw_state = "password-protected" if get_panel_password() else "NO PASSWORD SET (set PANEL_PASSWORD)"
+    print(f"[control-panel] CorzClient Multi-Bot Command Panel listening on 0.0.0.0:{PORT} ({pw_state})", flush=True)
     async with server:
-        await server.serve_forever()
+        await stop_event.wait()
+    await MANAGER.stop_all()
 
 
 if __name__ == "__main__":

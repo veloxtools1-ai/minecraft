@@ -2,12 +2,11 @@
 FROM eclipse-temurin:25-jdk-noble
 
 ENV DEBIAN_FRONTEND=noninteractive \
-    DISPLAY=:99 \
     LIBGL_ALWAYS_SOFTWARE=1 \
     GALLIUM_DRIVER=llvmpipe \
     MESA_GL_VERSION_OVERRIDE=4.5 \
     MESA_GLSL_VERSION_OVERRIDE=450 \
-    LP_NUM_THREADS=4 \
+    LP_NUM_THREADS=3 \
     ALSOFT_DRIVERS=null \
     MC_DIR=/app/minecraft \
     PANEL_DIR=/app/panel \
@@ -52,7 +51,7 @@ WORKDIR /app
 COPY scripts/ /app/scripts/
 COPY panel/ /app/panel/
 COPY config/options.txt /app/defaults/options.txt
-RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/control_panel.py
+RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/bot_manager.py /app/scripts/control_panel.py
 
 # Build-time installation of official Minecraft 1.21.11 + Fabric Loader 0.19.5 + Fabric API
 RUN python3 /app/scripts/install_mc_fabric.py \
