@@ -485,6 +485,186 @@ async def _ws_send_text(writer: asyncio.StreamWriter, text: str) -> None:
     await writer.drain()
 
 
+async def _ws_send_binary(writer: asyncio.StreamWriter, payload: bytes) -> None:
+    n = len(payload)
+    if n < 126:
+        hdr = bytes([0x82, n])
+    elif n < 65536:
+        hdr = struct.pack("!BBH", 0x82, 126, n)
+    else:
+        hdr = struct.pack("!BBQ", 0x82, 127, n)
+    writer.write(hdr + payload)
+    await writer.drain()
+
+
+class BotFrameGrabber:
+    """Shared 1-slot latest-frame JPEG grabber per bot (zero TCP bufferbloat)."""
+    def __init__(self, bot: bm.BotRuntime) -> None:
+        self.bot = bot
+        self.latest_jpeg: bytes = b""
+        self.seq: int = 0
+        self.event = asyncio.Event()
+        self.viewers: int = 0
+        self.task: asyncio.Task | None = None
+        self.res_key: tuple[int, int] = (0, 0)
+
+    def ensure_running(self) -> None:
+        cur_res = bm.parse_resolution(self.bot.cfg.get("resolution"))
+        if self.task and not self.task.done() and self.res_key == cur_res:
+            return
+        if self.task and not self.task.done():
+            self.task.cancel()
+        self.res_key = cur_res
+        self.task = asyncio.create_task(self._grab_loop(cur_res))
+
+    async def _grab_loop(self, res: tuple[int, int]) -> None:
+        import shutil
+        if not shutil.which("ffmpeg"):
+            return
+        w, h = res
+        while self.viewers > 0:
+            proc = None
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    "ffmpeg", "-loglevel", "error",
+                    "-f", "x11grab", "-framerate", "15", "-video_size", f"{w}x{h}",
+                    "-i", self.bot.display,
+                    "-c:v", "mjpeg", "-q:v", "11", "-f", "mjpeg", "-",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL,
+                )
+                assert proc.stdout is not None
+                buf = bytearray()
+                while self.viewers > 0:
+                    chunk = await proc.stdout.read(32768)
+                    if not chunk:
+                        break
+                    buf.extend(chunk)
+                    # Extract latest complete JPEG in buffer, discarding older frames immediately
+                    last_end = buf.rfind(b"\xff\xd9")
+                    if last_end != -1:
+                        start = buf.rfind(b"\xff\xd8", 0, last_end)
+                        if start != -1:
+                            self.latest_jpeg = bytes(buf[start:last_end + 2])
+                            self.seq += 1
+                            self.event.set()
+                            self.event.clear()
+                        del buf[:last_end + 2]
+                    elif len(buf) > 512 * 1024:
+                        buf.clear()
+            except asyncio.CancelledError:
+                break
+            except Exception:
+                await asyncio.sleep(0.5)
+            finally:
+                if proc is not None:
+                    try:
+                        proc.terminate()
+                        await asyncio.wait_for(proc.wait(), timeout=1.5)
+                    except Exception:
+                        try:
+                            proc.kill()
+                        except Exception:
+                            pass
+            if self.viewers > 0:
+                await asyncio.sleep(0.3)
+
+
+FRAME_GRABBERS: dict[str, BotFrameGrabber] = {}
+
+
+def get_frame_grabber(bot: bm.BotRuntime) -> BotFrameGrabber:
+    g = FRAME_GRABBERS.get(bot.bot_id)
+    if g is None or g.bot is not bot:
+        g = BotFrameGrabber(bot)
+        FRAME_GRABBERS[bot.bot_id] = g
+    return g
+
+
+async def handle_ws_video(
+    bot: bm.BotRuntime,
+    headers: dict[str, str],
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+) -> None:
+    """Zero-lag ACK-paced latest-frame WebSocket video stream (max 2 frames in flight)."""
+    ws_key = headers.get("sec-websocket-key", "").strip()
+    if not ws_key:
+        await send_http_response(writer, 400, "Bad Request", b"Missing Sec-WebSocket-Key", "text/plain")
+        return
+    accept = base64.b64encode(hashlib.sha1((ws_key + WS_GUID).encode("ascii")).digest()).decode("ascii")
+    resp = (
+        "HTTP/1.1 101 Switching Protocols\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Accept: {accept}\r\n\r\n"
+    ).encode("ascii")
+    writer.write(resp)
+    await writer.drain()
+
+    grabber = get_frame_grabber(bot)
+    grabber.viewers += 1
+    grabber.ensure_running()
+
+    credits = asyncio.Semaphore(2)
+    closed = asyncio.Event()
+
+    async def read_acks() -> None:
+        try:
+            while not closed.is_set():
+                frame = await _ws_read_frame(reader)
+                if frame is None:
+                    break
+                opcode, payload = frame
+                if opcode == 0x8:
+                    break
+                if opcode == 0x9:
+                    writer.write(struct.pack("!BB", 0x8A, len(payload)) + payload)
+                    await writer.drain()
+                elif opcode == 0x1:
+                    credits.release()
+        except Exception:
+            pass
+        finally:
+            closed.set()
+
+    ack_task = asyncio.create_task(read_acks())
+    last_sent_seq = -1
+    try:
+        while not closed.is_set():
+            # Wait for client credit (ensures max 2 frames ever in flight -> zero 30s backlog!)
+            try:
+                await asyncio.wait_for(credits.acquire(), timeout=10.0)
+            except asyncio.TimeoutError:
+                continue
+            if closed.is_set():
+                break
+            # Wait for a fresher frame than last_sent_seq
+            while not closed.is_set() and (grabber.seq == last_sent_seq or not grabber.latest_jpeg):
+                try:
+                    await asyncio.wait_for(grabber.event.wait(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    if grabber.latest_jpeg and last_sent_seq == -1:
+                        break
+            if closed.is_set():
+                break
+            jpg = grabber.latest_jpeg
+            last_sent_seq = grabber.seq
+            await _ws_send_binary(writer, jpg)
+    except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+        pass
+    except Exception:
+        pass
+    finally:
+        closed.set()
+        ack_task.cancel()
+        grabber.viewers = max(0, grabber.viewers - 1)
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
 async def handle_ws_input(
     bot: bm.BotRuntime,
     headers: dict[str, str],
@@ -871,6 +1051,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             bid = path[len("/api/stream/"):].strip("/")
             bot = MANAGER.get_bot(bid or None)
             await handle_mjpeg_stream(bot, query, writer)
+            return
+
+        # 5b-v. Zero-Lag ACK-Paced WebSocket Video Stream (/ws/video/<bot_id>)
+        if path.startswith("/ws/video/"):
+            bid = path[len("/ws/video/"):].strip("/")
+            bot = MANAGER.get_bot(bid or None)
+            await handle_ws_video(bot, headers, reader, writer)
             return
 
         # 5b. Native Play Mode WebSocket (/ws/input/<bot_id>)

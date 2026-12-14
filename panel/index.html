@@ -201,7 +201,7 @@
     font-size: 12px; color: var(--muted);
   }
   .stage-body { position: relative; flex: 1; min-height: 0; background: #000; }
-  #streamImg {
+  #streamCanvas {
     width: 100%; height: 100%; object-fit: contain; background: #000;
     display: block; user-select: none; -webkit-user-drag: none; cursor: crosshair;
   }
@@ -469,7 +469,7 @@
       </div>
     </div>
     <div class="stage-body">
-      <img id="streamImg" alt="Live Minecraft Stream" />
+      <canvas id="streamCanvas" width="640" height="360"></canvas>
       <iframe id="vncFrame" src="about:blank" style="display:none;" allowfullscreen></iframe>
       <div id="playCaptureLayer" tabindex="0"></div>
       <div id="playHudBanner">
@@ -944,51 +944,109 @@ function renderBotsList() {
   }
 }
 
-let viewMode = 'stream'; // 'stream' (15 FPS push MJPEG) or 'novnc'
+let viewMode = 'stream'; // 'stream' (Zero-Lag WS Video) or 'novnc'
+let videoWs = null;
+let videoFrames = 0;
+let videoFpsTimer = null;
+
+function closeVideoWs() {
+  if (videoWs) {
+    try { videoWs.onclose = null; videoWs.close(); } catch (_) {}
+    videoWs = null;
+  }
+  if (videoFpsTimer) { clearInterval(videoFpsTimer); videoFpsTimer = null; }
+}
+
+function connectVideoWs(botId) {
+  closeVideoWs();
+  const canvas = document.getElementById('streamCanvas');
+  const ctx = canvas.getContext('2d');
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${proto}//${location.host}/ws/video/${encodeURIComponent(botId)}`);
+  ws.binaryType = 'blob';
+  videoWs = ws;
+  videoFrames = 0;
+  let lastKb = 0;
+
+  videoFpsTimer = setInterval(() => {
+    if (viewMode === 'stream') {
+      const btn = document.getElementById('btnViewMode');
+      if (btn) btn.textContent = `Live ${videoFrames} FPS • ${lastKb}KB`;
+    }
+    videoFrames = 0;
+  }, 1000);
+
+  ws.onmessage = async (ev) => {
+    if (!(ev.data instanceof Blob)) return;
+    lastKb = Math.max(1, Math.round(ev.data.size / 1024));
+    // Immediately ACK so next latest frame is already on the wire (max 2 in flight = 0 backlog)
+    if (ws.readyState === WebSocket.OPEN) {
+      try { ws.send('a'); } catch (_) {}
+    }
+    try {
+      const bmp = await createImageBitmap(ev.data);
+      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+        canvas.width = bmp.width;
+        canvas.height = bmp.height;
+      }
+      ctx.drawImage(bmp, 0, 0);
+      bmp.close();
+      videoFrames++;
+    } catch (_) {}
+  };
+  ws.onclose = () => {
+    if (viewMode === 'stream' && activeBotId === botId && videoWs === ws) {
+      setTimeout(() => { if (viewMode === 'stream' && activeBotId === botId) connectVideoWs(botId); }, 1200);
+    }
+  };
+}
+
 function toggleViewMode() {
   viewMode = (viewMode === 'stream') ? 'novnc' : 'stream';
   const btn = document.getElementById('btnViewMode');
-  btn.textContent = viewMode === 'stream' ? '15 FPS Stream' : 'noVNC';
+  btn.textContent = viewMode === 'stream' ? 'Live Stream' : 'noVNC';
   btn.className = viewMode === 'stream' ? 'btn sm green' : 'btn sm';
   reloadVnc();
 }
+
 function reloadVnc() {
   const b = getActiveBot();
   const frame = document.getElementById('vncFrame');
-  const img = document.getElementById('streamImg');
-  if (!b) { frame.src = 'about:blank'; img.src = ''; return; }
+  const canvas = document.getElementById('streamCanvas');
+  if (!b) { closeVideoWs(); frame.src = 'about:blank'; return; }
   if (viewMode === 'stream') {
     frame.style.display = 'none';
     frame.src = 'about:blank';
-    img.style.display = 'block';
-    img.src = `/api/stream/${encodeURIComponent(b.id)}?fps=15&q=8&t=${Date.now()}`;
+    canvas.style.display = 'block';
+    connectVideoWs(b.id);
   } else {
-    img.style.display = 'none';
-    img.src = '';
+    closeVideoWs();
+    canvas.style.display = 'none';
     frame.style.display = 'block';
     frame.src = `/novnc/${encodeURIComponent(b.id)}/vnc.html?autoconnect=true&resize=scale&quality=4&compression=6&path=novnc/${encodeURIComponent(b.id)}/websockify&t=${Date.now()}`;
   }
 }
+
 document.addEventListener('DOMContentLoaded', () => {
-  const img = document.getElementById('streamImg');
-  if (!img) return;
+  const canvas = document.getElementById('streamCanvas');
+  if (!canvas) return;
   const sendStreamClick = (e, btnName) => {
     const b = getActiveBot();
-    if (!b || !img.naturalWidth || !img.naturalHeight) return;
-    const rect = img.getBoundingClientRect();
-    const scale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
-    const drawnW = img.naturalWidth * scale;
-    const drawnH = img.naturalHeight * scale;
+    if (!b || !canvas.width || !canvas.height) return;
+    const rect = canvas.getBoundingClientRect();
+    const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
+    const drawnW = canvas.width * scale;
+    const drawnH = canvas.height * scale;
     const offX = (rect.width - drawnW) / 2;
     const offY = (rect.height - drawnH) / 2;
     const x = Math.round((e.clientX - rect.left - offX) / scale);
     const y = Math.round((e.clientY - rect.top - offY) / scale);
-    if (x >= 0 && y >= 0 && x < img.naturalWidth && y < img.naturalHeight) {
+    if (x >= 0 && y >= 0 && x < canvas.width && y < canvas.height) {
       moveAct({ action: 'click_at', x, y, button: btnName });
     }
   };
-  img.addEventListener('click', (e) => sendStreamClick(e, 'left'));
-  img.addEventListener('contextmenu', (e) => { e.preventDefault(); sendStreamClick(e, 'right'); });
+  canvas.addEventListener('click', (e) => sendStreamClick(e, 'left'));
+  canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); sendStreamClick(e, 'right'); });
 });
 
 function toggleFullScreen() {

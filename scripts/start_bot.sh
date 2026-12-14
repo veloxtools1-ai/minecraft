@@ -8,8 +8,6 @@ PORT="${PORT:-10000}"
 export MC_DIR DATA_DIR PORT
 export LIBGL_ALWAYS_SOFTWARE=1
 export GALLIUM_DRIVER=llvmpipe
-export MESA_GL_VERSION_OVERRIDE=4.5
-export MESA_GLSL_VERSION_OVERRIDE=450
 export ALSOFT_DRIVERS=null
 
 echo "[boot] Starting CorzClient 2.0.1 Multi-Bot Render Scale Runner (MC 1.21.11 + Fabric)"
@@ -24,9 +22,10 @@ fi
 
 mkdir -p "${STORAGE_ROOT}/mods" "${STORAGE_ROOT}/schematics" "${STORAGE_ROOT}/bots"
 
-# Seed bundled Fabric API, mods, and schematics without overwriting user-uploaded files
+# Always update bundled CorzClient JAR on deploy, while keeping user-uploaded extra mods/schematics intact
 if [ -d "/app/defaults/mods" ]; then
   cp -rn /app/defaults/mods/. "${STORAGE_ROOT}/mods/" 2>/dev/null || true
+  cp -f /app/defaults/mods/corz-client-*.jar "${STORAGE_ROOT}/mods/" 2>/dev/null || true
 fi
 if [ -d "/app/defaults/schematics" ]; then
   cp -rn /app/defaults/schematics/. "${STORAGE_ROOT}/schematics/" 2>/dev/null || true
