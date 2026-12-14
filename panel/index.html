@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CorzClient Command Panel</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #121826;
+    --panel-2: #182133;
+    --border: #26324a;
+    --text: #e6edf7;
+    --muted: #8b9bb8;
+    --accent: #3b82f6;
+    --accent-2: #2563eb;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); display: inline-block; }
+  .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  .pill {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 4px 10px;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pill b { color: var(--text); font-weight: 600; }
+  .pill.clickable { cursor: pointer; }
+  .pill.clickable:hover { border-color: var(--accent); color: var(--text); }
+  .btn {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    touch-action: manipulation;
+    transition: background .12s, border-color .12s, transform .05s;
+  }
+  .btn:hover { border-color: var(--accent); background: #1e2a42; }
+  .btn:active, .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; transform: scale(0.97); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-2); }
+  .btn.danger { border-color: #7f1d1d; color: #fca5a5; }
+  .btn.danger:hover { background: #7f1d1d; color: #fff; }
+  .btn.sm { padding: 5px 9px; font-size: 12px; }
+
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px;
+    min-height: 0;
+  }
+  @media (max-width: 960px) {
+    body { height: auto; overflow: auto; }
+    main { grid-template-columns: 1fr; }
+    .screen-wrap { height: 52vh; min-height: 300px; }
+  }
+
+  .screen-wrap {
+    position: relative;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    min-height: 0;
+  }
+  .screen-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 10px;
+    background: #0f1522;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  #vncFrame {
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: #000;
+  }
+
+  .sidebar {
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: #0f1522;
+  }
+  .tab {
+    padding: 10px 6px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); background: var(--panel); }
+
+  .tab-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px;
+    display: none;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .tab-body.active { display: flex; }
+
+  .card {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+  }
+  .card h4 {
+    margin: 0 0 8px 0;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    max-width: 240px;
+    margin: 0 auto;
+  }
+  .dpad .btn { padding: 14px 8px; font-size: 14px; }
+  .action-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .hotbar {
+    display: grid;
+    grid-template-columns: repeat(9, 1fr);
+    gap: 4px;
+  }
+  .hotbar .btn { padding: 7px 0; text-align: center; font-size: 12px; }
+
+  .terminal {
+    background: #070a10;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.45;
+    min-height: 220px;
+    max-height: 360px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .log-line-cmd { color: #93c5fd; }
+  .log-line-ok { color: #86efac; }
+  .log-line-err { color: #fca5a5; }
+  .log-line-dim { color: #94a3b8; }
+
+  .input-row { display: flex; gap: 6px; }
+  input[type="text"], input[type="password"], input[type="number"], select {
+    width: 100%;
+    background: #0b101b;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 13px;
+    outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .row-between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+
+  /* Login Overlay */
+  #loginGate {
+    position: fixed;
+    inset: 0;
+    background: rgba(7, 10, 16, 0.94);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 999;
+  }
+  #loginGate.show { display: flex; }
+  .login-box {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 22px;
+    width: 340px;
+    max-width: 92vw;
+  }
+  .login-box h3 { margin: 0 0 6px 0; }
+  .login-box p { margin: 0 0 14px 0; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div id="loginGate">
+  <div class="login-box">
+    <h3>CorzClient Command Panel</h3>
+    <p>Enter your <code>PANEL_PASSWORD</code> / <code>VNC_PASSWORD</code> to unlock live controls.</p>
+    <div class="field">
+      <input id="loginPassword" type="password" placeholder="Password" autocomplete="current-password" />
+    </div>
+    <button class="btn primary" style="width:100%" onclick="doLogin()">Unlock Panel</button>
+    <div id="loginErr" style="color:var(--red);font-size:12px;margin-top:8px;"></div>
+  </div>
+</div>
+
+<header>
+  <div class="brand">
+    <span id="statusDot" class="dot"></span>
+    <span>CorzClient 2.0.1</span>
+    <span id="botUser" style="color:var(--muted);font-weight:500;">—</span>
+  </div>
+  <div class="pills">
+    <span class="pill">Target: <b id="pillTarget">—</b></span>
+    <span class="pill">Proxy: <b id="pillProxy">—</b></span>
+    <span class="pill clickable" onclick="quickPing()" title="Click to measure live ping">Ping: <b id="pillPing">Click to test</b></span>
+    <span class="pill">RAM: <b id="pillRam">—</b></span>
+    <button class="btn sm danger" onclick="restartBot()">Restart MC</button>
+  </div>
+</header>
+
+<main>
+  <section class="screen-wrap">
+    <div class="screen-bar">
+      <span>Live Minecraft 1.21.11 Screen (click inside to type/mouse directly)</span>
+      <div style="display:flex;gap:6px;">
+        <button class="btn sm" onclick="reloadVnc()">Reload Screen</button>
+        <button class="btn sm" onclick="toggleFullScreen()">Fullscreen</button>
+      </div>
+    </div>
+    <iframe id="vncFrame" src="about:blank" allowfullscreen></iframe>
+  </section>
+
+  <aside class="sidebar">
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('move', this)">Move</div>
+      <div class="tab" onclick="switchTab('cmd', this)">Commands</div>
+      <div class="tab" onclick="switchTab('proxy', this)">Proxy</div>
+      <div class="tab" onclick="switchTab('logs', this)">Logs</div>
+    </div>
+
+    <!-- MOVE TAB -->
+    <div id="tab-move" class="tab-body active">
+      <div class="card">
+        <h4>Movement (Hold to Walk) <button class="btn sm danger" onclick="moveAct({action:'release_all'})">Release All</button></h4>
+        <div class="dpad">
+          <div></div>
+          <button class="btn hold-key" data-key="w">W ↑</button>
+          <div></div>
+          <button class="btn hold-key" data-key="a">A ←</button>
+          <button class="btn hold-key" data-key="s">S ↓</button>
+          <button class="btn hold-key" data-key="d">D →</button>
+        </div>
+        <div class="action-grid" style="margin-top:8px;">
+          <button class="btn hold-key" data-key="space">Jump</button>
+          <button class="btn" id="btnSneak" onclick="toggleHold('shift', this)">Sneak</button>
+          <button class="btn" id="btnSprint" onclick="toggleHold('ctrl', this)">Sprint</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4>Camera Look
+          <select id="lookStep" style="width:auto;padding:2px 6px;font-size:11px;">
+            <option value="45">Fine</option>
+            <option value="110" selected>Normal</option>
+            <option value="220">Fast</option>
+          </select>
+        </h4>
+        <div class="dpad">
+          <div></div>
+          <button class="btn" onclick="look(0, -1)">Look ↑</button>
+          <div></div>
+          <button class="btn" onclick="look(-1, 0)">Turn ←</button>
+          <button class="btn" onclick="look(0, 1)">Look ↓</button>
+          <button class="btn" onclick="look(1, 0)">Turn →</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4>Mouse &amp; Menus</h4>
+        <div class="action-grid">
+          <button class="btn" onclick="moveAct({action:'click',button:'left'})">Left Click</button>
+          <button class="btn" onclick="moveAct({action:'click',button:'right'})">Right Click</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'e'})">Inventory (E)</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'esc'})">Esc / Close</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'q'})">Drop (Q)</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'f'})">Offhand (F)</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4>Hotbar Slot</h4>
+        <div class="hotbar">
+          <button class="btn" onclick="moveAct({action:'tap',key:'1'})">1</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'2'})">2</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'3'})">3</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'4'})">4</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'5'})">5</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'6'})">6</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'7'})">7</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'8'})">8</button>
+          <button class="btn" onclick="moveAct({action:'tap',key:'9'})">9</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- COMMANDS TAB -->
+    <div id="tab-cmd" class="tab-body">
+      <div class="card">
+        <h4>Quick Commands</h4>
+        <div class="chips">
+          <button class="btn sm" onclick="runCmd('/ping')">/ping</button>
+          <button class="btn sm" onclick="runCmd('/status')">/status</button>
+          <button class="btn sm" onclick="runCmd('/proxy')">/proxy</button>
+          <button class="btn sm" onclick="runCmd('/home 1')">/home 1</button>
+          <button class="btn sm" onclick="runCmd('/order')">/order</button>
+          <button class="btn sm" onclick="runCmd('/bal')">/bal</button>
+          <button class="btn sm" onclick="runCmd('/help')">/help</button>
+        </div>
+      </div>
+
+      <div id="cmdOutput" class="terminal">Ready. Try /ping, /proxy, /status, /restart, or any in-game /command.</div>
+
+      <div class="input-row">
+        <input id="cmdInput" type="text" placeholder="/ping or /home 1 or chat message..." onkeydown="if(event.key==='Enter') sendCmdInput()" />
+        <button class="btn primary" onclick="sendCmdInput()">Send</button>
+      </div>
+      <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;">
+        <input id="forceIngame" type="checkbox" style="width:auto;" />
+        Force send directly into Minecraft chat (bypass panel built-ins)
+      </label>
+    </div>
+
+    <!-- PROXY TAB -->
+    <div id="tab-proxy" class="tab-body">
+      <div class="card">
+        <h4>SOCKS5 Proxy &amp; Server Target</h4>
+        <div class="field">
+          <label style="display:flex;align-items:center;gap:8px;color:var(--text);">
+            <input id="pxEnabled" type="checkbox" style="width:auto;" />
+            Enable SOCKS5 Proxy Tunnel
+          </label>
+        </div>
+        <div class="field">
+          <label>Quick Paste Proxy String (host:port:user:pass)</label>
+          <input id="pxString" type="password" placeholder="host:port:user:pass (leave blank to keep saved)" />
+        </div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
+          <div class="field">
+            <label>Proxy Host</label>
+            <input id="pxHost" type="text" placeholder="1.2.3.4" />
+          </div>
+          <div class="field">
+            <label>Proxy Port</label>
+            <input id="pxPort" type="number" placeholder="1080" />
+          </div>
+        </div>
+        <div class="field">
+          <label>Proxy Username</label>
+          <input id="pxUser" type="text" placeholder="(optional)" />
+        </div>
+        <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
+          <div class="field">
+            <label>Minecraft Server Host</label>
+            <input id="srvHost" type="text" placeholder="donutsmp.net" />
+          </div>
+          <div class="field">
+            <label>Port</label>
+            <input id="srvPort" type="number" placeholder="25565" />
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+          <button class="btn" onclick="testProxy()">Test Proxy &amp; Ping</button>
+          <button class="btn primary" onclick="saveProxy(false)">Save</button>
+          <button class="btn primary" onclick="saveProxy(true)">Save &amp; Reconnect</button>
+        </div>
+        <div id="proxyMsg" style="margin-top:10px;font-size:12px;font-family:var(--mono);color:var(--muted);"></div>
+      </div>
+    </div>
+
+    <!-- LOGS TAB -->
+    <div id="tab-logs" class="tab-body">
+      <div class="row-between">
+        <select id="logSource" onchange="fetchLogs()" style="width:auto;">
+          <option value="chat">In-Game Chat</option>
+          <option value="latest">Minecraft latest.log</option>
+          <option value="placement">AutoBuilder Forensic</option>
+        </select>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;">
+            <input id="autoLogs" type="checkbox" checked style="width:auto;" /> Auto
+          </label>
+          <button class="btn sm" onclick="fetchLogs()">Refresh</button>
+        </div>
+      </div>
+      <div id="logBox" class="terminal" style="flex:1;max-height:none;">Loading logs...</div>
+    </div>
+  </aside>
+</main>
+
+<script>
+const heldToggles = { shift: false, ctrl: false };
+let vncLoaded = false;
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    ...opts,
+  });
+  if (res.status === 401) {
+    document.getElementById('loginGate').classList.add('show');
+    throw new Error('Unauthorized');
+  }
+  return res.json();
+}
+
+async function init() {
+  try {
+    const auth = await fetch('/api/auth-status').then(r => r.json());
+    if (auth.auth_required && !auth.authenticated) {
+      document.getElementById('loginGate').classList.add('show');
+      return;
+    }
+    bootPanel();
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+async function doLogin() {
+  const pw = document.getElementById('loginPassword').value;
+  const errEl = document.getElementById('loginErr');
+  errEl.textContent = '';
+  const res = await fetch('/api/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: pw }),
+  });
+  const data = await res.json();
+  if (data.ok) {
+    document.getElementById('loginGate').classList.remove('show');
+    bootPanel();
+  } else {
+    errEl.textContent = data.error || 'Wrong password';
+  }
+}
+
+function bootPanel() {
+  if (!vncLoaded) {
+    reloadVnc();
+    vncLoaded = true;
+  }
+  refreshStatus();
+  loadProxyForm();
+  fetchLogs();
+  setInterval(refreshStatus, 5000);
+  setInterval(() => {
+    if (document.getElementById('autoLogs').checked && document.getElementById('tab-logs').classList.contains('active')) {
+      fetchLogs();
+    }
+  }, 3000);
+}
+
+function reloadVnc() {
+  const frame = document.getElementById('vncFrame');
+  frame.src = '/novnc/vnc.html?autoconnect=true&resize=scale&path=novnc/websockify&t=' + Date.now();
+}
+
+function toggleFullScreen() {
+  const el = document.querySelector('.screen-wrap');
+  if (!document.fullscreenElement) el.requestFullscreen?.();
+  else document.exitFullscreen?.();
+}
+
+function switchTab(name, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-body').forEach(b => b.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('tab-' + name).classList.add('active');
+  if (name === 'logs') fetchLogs();
+  if (name === 'proxy') loadProxyForm();
+}
+
+async function refreshStatus() {
+  try {
+    const s = await api('/api/status');
+    const dot = document.getElementById('statusDot');
+    dot.classList.toggle('on', !!s.mc?.running);
+    document.getElementById('botUser').textContent = s.username || 'CorzBot';
+    document.getElementById('pillTarget').textContent = `${s.proxy.server_host}:${s.proxy.server_port}`;
+    document.getElementById('pillProxy').textContent = s.proxy.enabled ? `${s.proxy.proxy_host}:${s.proxy.proxy_port}` : 'Direct';
+    document.getElementById('pillRam').textContent = s.mc?.running ? `${s.mc.rss_mb} MB` : 'Stopped';
+    if (s.last_ping?.ok) {
+      document.getElementById('pillPing').textContent = `${s.last_ping.ping_ms} ms`;
+    }
+  } catch (_) {}
+}
+
+async function moveAct(payload) {
+  try {
+    await api('/api/move', { method: 'POST', body: JSON.stringify(payload) });
+  } catch (_) {}
+}
+
+function look(sx, sy) {
+  const step = parseInt(document.getElementById('lookStep').value || '110', 10);
+  moveAct({ action: 'look', dx: sx * step, dy: sy * step });
+}
+
+function toggleHold(key, btn) {
+  heldToggles[key] = !heldToggles[key];
+  btn.classList.toggle('active', heldToggles[key]);
+  moveAct({ action: heldToggles[key] ? 'down' : 'up', key });
+}
+
+// Wire hold-to-walk buttons (mouse + touch)
+document.querySelectorAll('.hold-key').forEach(btn => {
+  const key = btn.dataset.key;
+  const start = (e) => { e.preventDefault(); btn.classList.add('active'); moveAct({ action: 'down', key }); };
+  const stop = (e) => { e.preventDefault(); btn.classList.remove('active'); moveAct({ action: 'up', key }); };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointercancel', stop);
+  btn.addEventListener('pointerleave', (e) => { if (btn.classList.contains('active')) stop(e); });
+});
+
+function appendTerm(text, cls = 'log-line-dim') {
+  const box = document.getElementById('cmdOutput');
+  const div = document.createElement('div');
+  div.className = cls;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function runCmd(cmd, forceIngame = false) {
+  appendTerm('> ' + cmd, 'log-line-cmd');
+  try {
+    const res = await api('/api/command', {
+      method: 'POST',
+      body: JSON.stringify({ command: cmd, in_game: forceIngame }),
+    });
+    appendTerm(res.output || JSON.stringify(res), res.ok ? 'log-line-ok' : 'log-line-err');
+    if (res.ping?.ok) {
+      document.getElementById('pillPing').textContent = `${res.ping.ping_ms} ms`;
+    }
+    if (res.type === 'proxy') loadProxyForm();
+  } catch (e) {
+    appendTerm('Error: ' + e.message, 'log-line-err');
+  }
+}
+
+function sendCmdInput() {
+  const inp = document.getElementById('cmdInput');
+  const val = inp.value.trim();
+  if (!val) return;
+  inp.value = '';
+  const forceIg = document.getElementById('forceIngame').checked;
+  runCmd(val, forceIg);
+}
+
+async function quickPing() {
+  document.getElementById('pillPing').textContent = 'Pinging...';
+  try {
+    const res = await api('/api/command', { method: 'POST', body: JSON.stringify({ command: '/ping' }) });
+    document.getElementById('pillPing').textContent = res.ping?.ok ? `${res.ping.ping_ms} ms` : 'Failed';
+    appendTerm('> /ping', 'log-line-cmd');
+    appendTerm(res.output || 'Done', res.ok ? 'log-line-ok' : 'log-line-err');
+  } catch (_) {
+    document.getElementById('pillPing').textContent = 'Error';
+  }
+}
+
+async function loadProxyForm() {
+  try {
+    const data = await api('/api/proxy');
+    const p = data.proxy;
+    document.getElementById('pxEnabled').checked = !!p.enabled;
+    document.getElementById('pxHost').value = p.proxy_host || '';
+    document.getElementById('pxPort').value = p.proxy_port || 1080;
+    document.getElementById('pxUser').value = p.proxy_user || '';
+    document.getElementById('srvHost').value = p.server_host || 'donutsmp.net';
+    document.getElementById('srvPort').value = p.server_port || 25565;
+  } catch (_) {}
+}
+
+function collectProxyPayload(reconnect = false) {
+  const rawStr = document.getElementById('pxString').value.trim();
+  const payload = {
+    enabled: document.getElementById('pxEnabled').checked,
+    server_host: document.getElementById('srvHost').value.trim(),
+    server_port: parseInt(document.getElementById('srvPort').value || '25565', 10),
+    reconnect,
+  };
+  if (rawStr) {
+    payload.proxy_string = rawStr;
+  } else {
+    payload.proxy_host = document.getElementById('pxHost').value.trim();
+    payload.proxy_port = parseInt(document.getElementById('pxPort').value || '1080', 10);
+    payload.proxy_user = document.getElementById('pxUser').value.trim();
+  }
+  return payload;
+}
+
+async function testProxy() {
+  const msg = document.getElementById('proxyMsg');
+  msg.style.color = 'var(--muted)';
+  msg.textContent = 'Testing connection & Minecraft Server List Ping...';
+  try {
+    const res = await api('/api/proxy/test', {
+      method: 'POST',
+      body: JSON.stringify(collectProxyPayload(false)),
+    });
+    if (res.ok) {
+      msg.style.color = 'var(--green)';
+      const pl = res.slp?.players_online != null ? ` | Players: ${res.slp.players_online}/${res.slp.players_max}` : '';
+      msg.textContent = `OK: ${res.ping_ms} ms (connect ${res.connect_ms} ms) -> ${res.target} via ${res.via}${pl}`;
+      document.getElementById('pillPing').textContent = `${res.ping_ms} ms`;
+    } else {
+      msg.style.color = 'var(--red)';
+      msg.textContent = `FAILED via ${res.via}: ${res.error}`;
+    }
+  } catch (e) {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'Error: ' + e.message;
+  }
+}
+
+async function saveProxy(reconnect) {
+  const msg = document.getElementById('proxyMsg');
+  try {
+    const res = await api('/api/proxy', {
+      method: 'POST',
+      body: JSON.stringify(collectProxyPayload(reconnect)),
+    });
+    if (res.ok) {
+      document.getElementById('pxString').value = '';
+      msg.style.color = 'var(--green)';
+      msg.textContent = reconnect
+        ? 'Proxy saved & Minecraft restarting to reconnect.'
+        : 'Proxy saved (will apply on next reconnect).';
+      loadProxyForm();
+      refreshStatus();
+    } else {
+      msg.style.color = 'var(--red)';
+      msg.textContent = res.error || 'Failed to save proxy';
+    }
+  } catch (e) {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'Error: ' + e.message;
+  }
+}
+
+async function fetchLogs() {
+  const src = document.getElementById('logSource').value;
+  try {
+    const res = await api(`/api/logs?source=${encodeURIComponent(src)}&lines=100`);
+    const box = document.getElementById('logBox');
+    box.textContent = (res.lines && res.lines.length) ? res.lines.join('\n') : '(no log lines yet)';
+    box.scrollTop = box.scrollHeight;
+  } catch (_) {}
+}
+
+async function restartBot() {
+  if (!confirm('Restart the Minecraft client process?')) return;
+  const res = await api('/api/restart', { method: 'POST' });
+  appendTerm(res.message || res.error || 'Restart triggered', res.ok ? 'log-line-ok' : 'log-line-err');
+  setTimeout(refreshStatus, 2000);
+}
+
+init();
+</script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+# syntax=docker/dockerfile:1
+FROM eclipse-temurin:25-jdk-noble
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    DISPLAY=:99 \
+    LIBGL_ALWAYS_SOFTWARE=1 \
+    GALLIUM_DRIVER=llvmpipe \
+    MESA_GL_VERSION_OVERRIDE=4.5 \
+    MESA_GLSL_VERSION_OVERRIDE=450 \
+    LP_NUM_THREADS=4 \
+    ALSOFT_DRIVERS=null \
+    MC_DIR=/app/minecraft \
+    PANEL_DIR=/app/panel \
+    MC_VERSION=1.21.11 \
+    FABRIC_LOADER_VERSION=0.19.5 \
+    FABRIC_API_VERSION=0.141.6+1.21.11
+
+# Full genuine X11 desktop + Mesa OpenGL + LWJGL natives + noVNC browser viewer
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    xvfb \
+    openbox \
+    xdotool \
+    x11-utils \
+    x11vnc \
+    novnc \
+    websockify \
+    mesa-utils \
+    libgl1-mesa-dri \
+    libglx-mesa0 \
+    libegl1 \
+    libgles2 \
+    libopenal1 \
+    libglfw3 \
+    libxrandr2 \
+    libxinerama1 \
+    libxcursor1 \
+    libxi6 \
+    libxxf86vm1 \
+    libxrender1 \
+    libxtst6 \
+    fonts-dejavu-core \
+    python3 \
+    curl \
+    ca-certificates \
+    unzip \
+    jq \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY scripts/ /app/scripts/
+COPY panel/ /app/panel/
+COPY config/options.txt /app/defaults/options.txt
+RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/control_panel.py
+
+# Build-time installation of official Minecraft 1.21.11 + Fabric Loader 0.19.5 + Fabric API
+RUN python3 /app/scripts/install_mc_fabric.py \
+    --mc-dir "${MC_DIR}" \
+    --mc-version "${MC_VERSION}" \
+    --loader-version "${FABRIC_LOADER_VERSION}" \
+    --fabric-api-version "${FABRIC_API_VERSION}"
+
+# Bundle verified CorzClient 2.0.1 JAR directly into Fabric mods/
+COPY mods/corz-client-2.0.1.jar /app/minecraft/mods/corz-client-2.0.1.jar
+COPY schematics/ /app/defaults/schematics/
+
+EXPOSE 10000
+
+ENTRYPOINT ["/app/scripts/start_bot.sh"]
