@@ -218,10 +218,15 @@ class BotRuntime:
         os.makedirs(os.path.join(self.game_dir, "logs"), exist_ok=True)
         os.makedirs(os.path.join(self.game_dir, "corz-autobuilder"), exist_ok=True)
 
-        # Shared mods/ and schematics/ across all bots
-        for shared_sub in ("mods", "schematics"):
+        # Shared mods/, schematics/, and corzclient/schematics/ across all bots
+        os.makedirs(os.path.join(self.game_dir, "corzclient"), exist_ok=True)
+        link_specs = [
+            ("mods", os.path.join(self.game_dir, "mods")),
+            ("schematics", os.path.join(self.game_dir, "schematics")),
+            ("schematics", os.path.join(self.game_dir, "corzclient", "schematics")),
+        ]
+        for shared_sub, link_path in link_specs:
             target = get_shared_dir(shared_sub)
-            link_path = os.path.join(self.game_dir, shared_sub)
             if os.path.islink(link_path):
                 if os.readlink(link_path) != target:
                     os.unlink(link_path)
