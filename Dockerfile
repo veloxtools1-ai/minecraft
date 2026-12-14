@@ -61,11 +61,12 @@ RUN python3 /app/scripts/install_mc_fabric.py \
     --loader-version "${FABRIC_LOADER_VERSION}" \
     --fabric-api-version "${FABRIC_API_VERSION}"
 
-# Seed any bundled mods & schematics into /app/defaults/ (start_bot.sh syncs into persistent /data)
-RUN mkdir -p /app/defaults/mods /app/defaults/schematics && \
-    cp -a "${MC_DIR}/mods/." /app/defaults/mods/ 2>/dev/null || true
-COPY mods/ /app/defaults/mods/
-COPY schematics/ /app/defaults/schematics/
+# Seed Fabric API + any optional mods/ or schematics/ from build context without failing on code-only pushes
+RUN --mount=type=bind,source=.,target=/tmp/ctx \
+    mkdir -p /app/defaults/mods /app/defaults/schematics && \
+    cp -a "${MC_DIR}/mods/." /app/defaults/mods/ 2>/dev/null || true && \
+    if [ -d /tmp/ctx/mods ]; then cp -rn /tmp/ctx/mods/. /app/defaults/mods/ 2>/dev/null || true; fi && \
+    if [ -d /tmp/ctx/schematics ]; then cp -rn /tmp/ctx/schematics/. /app/defaults/schematics/ 2>/dev/null || true; fi
 
 EXPOSE 10000
 
