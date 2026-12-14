@@ -564,11 +564,12 @@
             </select>
           </div>
           <div class="field">
-            <label>FPS / RD</label>
+            <label>Display / RD</label>
             <select id="bfPerf">
-              <option value="15,4">15 / RD 4</option>
-              <option value="20,6" selected>20 / RD 6</option>
-              <option value="30,8">30 / RD 8</option>
+              <option value="20,2,640x360" selected>640×360 • RD 2 (Fast)</option>
+              <option value="20,3,640x360">640×360 • RD 3</option>
+              <option value="20,3,854x480">854×480 • RD 3</option>
+              <option value="20,4,1280x720">1280×720 • RD 4 (HD)</option>
             </select>
           </div>
         </div>
@@ -977,7 +978,7 @@ function resetBotForm() {
   document.getElementById('bfProxy').value = '';
   document.getElementById('bfRole').value = 'worker';
   document.getElementById('bfXmx').value = '2G';
-  document.getElementById('bfPerf').value = '20,6';
+  document.getElementById('bfPerf').value = '20,2,640x360';
   document.getElementById('bfMsg').textContent = '';
   document.getElementById('bfTokenStatus').textContent = '';
   toggleAccFields();
@@ -1029,7 +1030,7 @@ async function validateTokenField() {
 }
 async function submitBotForm() {
   const editId = document.getElementById('bfEditId').value.trim();
-  const [fps, rd] = document.getElementById('bfPerf').value.split(',').map(Number);
+  const [fpsStr, rdStr, resStr] = document.getElementById('bfPerf').value.split(','); const fps = Number(fpsStr), rd = Number(rdStr);
   const payload = {
     account_mode: document.getElementById('bfAccMode').value,
     username: document.getElementById('bfUser').value.trim(),
@@ -1040,7 +1041,7 @@ async function submitBotForm() {
     proxy_string: document.getElementById('bfProxy').value.trim(),
     role: document.getElementById('bfRole').value,
     jvm_xmx: document.getElementById('bfXmx').value,
-    max_fps: fps, render_distance: rd, start_now: true, restart: true,
+    max_fps: fps, render_distance: rd, resolution: resStr || '640x360', start_now: true, restart: true,
   };
   const msg = document.getElementById('bfMsg');
   if (!payload.username && !(payload.account_mode === 'msa' && payload.access_token)) {

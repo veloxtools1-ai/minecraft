@@ -857,9 +857,15 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             if method == "PUT" and not act:
                 try:
                     data = json.loads(body.decode("utf-8") or "{}")
+                    old_res = bm.parse_resolution(bot.cfg.get("resolution"))
                     MANAGER.update_bot(bid, data)
+                    new_res = bm.parse_resolution(bot.cfg.get("resolution"))
                     if data.get("restart"):
-                        await bot.restart_mc()
+                        if old_res != new_res and bot.running:
+                            await bot.stop()
+                            await bot.start()
+                        else:
+                            await bot.restart_mc()
                     await send_json(writer, {"ok": True, "bot": bot.public_summary()})
                 except Exception as exc:
                     await send_json(writer, {"ok": False, "error": str(exc)}, status=400)

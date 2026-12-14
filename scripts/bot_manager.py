@@ -177,6 +177,16 @@ def _sanitize_id(raw: str) -> str:
     return s[:32] or f"bot-{int(time.time())}"
 
 
+def parse_resolution(raw: str | None) -> tuple[int, int]:
+    s = str(raw or os.environ.get("MC_RESOLUTION", "640x360")).lower().strip()
+    m = re.match(r"^(\d{3,4})x(\d{3,4})$", s)
+    if m:
+        w = max(480, min(1920, int(m.group(1))))
+        h = max(270, min(1080, int(m.group(2))))
+        return w, h
+    return 640, 360
+
+
 class BotRuntime:
     def __init__(self, bot_id: str, slot: int, cfg: dict[str, Any]):
         self.bot_id = bot_id
@@ -229,10 +239,17 @@ class BotRuntime:
             shutil.copy2(opts_src, opts_dst)
         if os.path.isfile(opts_dst):
             txt = open(opts_dst, "r", encoding="utf-8", errors="replace").read()
+            w, h = parse_resolution(self.cfg.get("resolution"))
             max_fps = str(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "20"))
-            rd = str(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "6"))
+            rd = str(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "2"))
+            gui_scale = "1" if w <= 720 else "2"
             txt = re.sub(r"^maxFps:.*$", f"maxFps:{max_fps}", txt, flags=re.M)
             txt = re.sub(r"^renderDistance:.*$", f"renderDistance:{rd}", txt, flags=re.M)
+            txt = re.sub(r"^simulationDistance:.*$", f"simulationDistance:{rd}", txt, flags=re.M)
+            txt = re.sub(r"^overrideWidth:.*$", f"overrideWidth:{w}", txt, flags=re.M)
+            txt = re.sub(r"^overrideHeight:.*$", f"overrideHeight:{h}", txt, flags=re.M)
+            txt = re.sub(r"^guiScale:.*$", f"guiScale:{gui_scale}", txt, flags=re.M)
+            txt = re.sub(r"^syncChunkWrites:.*$", "syncChunkWrites:false", txt, flags=re.M)
             txt = re.sub(r"^pauseOnLostFocus:.*$", "pauseOnLostFocus:false", txt, flags=re.M)
             with open(opts_dst, "w", encoding="utf-8") as f:
                 f.write(txt)
@@ -302,7 +319,8 @@ class BotRuntime:
             "account_mode": "msa" if (self.cfg.get("access_token") and self.cfg.get("access_token") != "0") else "cracked",
             "uuid": self.cfg.get("uuid", "00000000-0000-0000-0000-000000000000"),
             "max_fps": int(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "20")),
-            "render_distance": int(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "6")),
+            "render_distance": int(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "2")),
+            "resolution": "{}x{}".format(*parse_resolution(self.cfg.get("resolution"))),
             "proxy": st.safe_public_config(self.get_effective_proxy_cfg()),
             "last_ping": self.last_ping,
             "session_status": self.session_status,
@@ -319,9 +337,10 @@ class BotRuntime:
         env["DISPLAY"] = self.display
         env["LIBGL_ALWAYS_SOFTWARE"] = "1"
         env["GALLIUM_DRIVER"] = "llvmpipe"
-        env["MESA_GL_VERSION_OVERRIDE"] = "4.5"
-        env["MESA_GLSL_VERSION_OVERRIDE"] = "450"
-        env["LP_NUM_THREADS"] = str(self.cfg.get("lp_threads") or os.environ.get("LP_NUM_THREADS", "3"))
+        env.pop("MESA_GL_VERSION_OVERRIDE", None)
+        env.pop("MESA_GLSL_VERSION_OVERRIDE", None)
+        default_lp = str(max(2, min(4, os.cpu_count() or 2)))
+        env["LP_NUM_THREADS"] = str(self.cfg.get("lp_threads") or os.environ.get("LP_NUM_THREADS", default_lp))
         env["ALSOFT_DRIVERS"] = "null"
 
         # 1. Xvfb + openbox (if available in container)
@@ -334,8 +353,9 @@ class BotRuntime:
 
         if shutil.which("Xvfb"):
             xvfb_log = open(f"/tmp/xvfb_{self.bot_id}.log", "ab")
+            w, h = parse_resolution(self.cfg.get("resolution"))
             self.procs["xvfb"] = subprocess.Popen(
-                ["Xvfb", self.display, "-screen", "0", "1280x720x24", "-ac", "+extension", "GLX", "+render", "-noreset"],
+                ["Xvfb", self.display, "-screen", "0", f"{w}x{h}x24", "-ac", "+extension", "GLX", "+render", "-noreset"],
                 stdout=xvfb_log, stderr=subprocess.STDOUT,
             )
             for _ in range(25):
@@ -355,6 +375,7 @@ class BotRuntime:
                 [
                     "x11vnc", "-display", self.display, "-localhost",
                     "-rfbport", str(self.vnc_port), "-shared", "-forever", "-nopw",
+                    "-wait", "40", "-defer", "40", "-ncache", "0",
                     "-noxdamage", "-noxfixes", "-noxrecord",
                 ],
                 stdout=vnc_log, stderr=subprocess.STDOUT,
@@ -470,7 +491,7 @@ class BotRuntime:
                 "-Dminecraft.launcher.brand=corz-render",
                 "-Dminecraft.launcher.version=2.0.1",
             ]
-            if role:
+            if role and os.environ.get("ENABLE_OVERNIGHT_HARNESS", "false").lower() == "true":
                 jvm_args.append(f"-Dcorz.overnightRole={role}")
             extra = os.environ.get("EXTRA_JVM_ARGS", "").strip()
             if extra:
@@ -487,8 +508,8 @@ class BotRuntime:
                 "--uuid", uuid_cli,
                 "--accessToken", token,
                 "--userType", user_type,
-                "--width", "1280",
-                "--height", "720",
+                "--width", str(parse_resolution(self.cfg.get("resolution"))[0]),
+                "--height", str(parse_resolution(self.cfg.get("resolution"))[1]),
             ]
             if self.cfg.get("auto_connect", True):
                 game_args.extend(["--quickPlayMultiplayer", f"127.0.0.1:{self.tunnel_port}"])
@@ -601,6 +622,10 @@ class BotManager:
                     bid = _sanitize_id(item.get("id") or item.get("username") or "bot-1")
                     slot = int(item.get("slot", self._next_free_slot()))
                     cfg = {k: v for k, v in item.items() if k not in ("id", "slot")}
+                    if "resolution" not in cfg:
+                        cfg["resolution"] = "640x360"
+                        if int(cfg.get("render_distance") or 6) >= 6:
+                            cfg["render_distance"] = 2
                     self.bots[bid] = BotRuntime(bid, slot, cfg)
                 if self.bots:
                     return
@@ -701,7 +726,8 @@ class BotManager:
             "uuid": raw_uuid,
             "access_token": raw_tok,
             "max_fps": int(data.get("max_fps") or os.environ.get("MC_MAX_FPS", "20")),
-            "render_distance": int(data.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "6")),
+            "render_distance": int(data.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "2")),
+            "resolution": "{}x{}".format(*parse_resolution(data.get("resolution"))),
             "server_host": str(data.get("server_host") or os.environ.get("SERVER_HOST", "donutsmp.net")).strip(),
             "server_port": int(data.get("server_port") or os.environ.get("SERVER_PORT", "25565")),
             "auto_connect": bool(data.get("auto_connect", True)),
@@ -793,6 +819,8 @@ class BotManager:
             bot.cfg["max_fps"] = int(data["max_fps"])
         if data.get("render_distance"):
             bot.cfg["render_distance"] = int(data["render_distance"])
+        if data.get("resolution"):
+            bot.cfg["resolution"] = "{}x{}".format(*parse_resolution(data["resolution"]))
         if data.get("server_host"):
             bot.cfg["server_host"] = str(data["server_host"]).strip()
         if data.get("server_port"):
