@@ -30,19 +30,112 @@ DATA_DIR = os.environ.get("DATA_DIR", "/data")
 
 
 
+MC_PROFILE_API_URL = os.environ.get(
+    "MC_PROFILE_API_URL", "https://api.minecraftservices.com/minecraft/profile"
+)
+
+
+def clean_mc_token(raw_token: str) -> str:
+    """Strip accidental Bearer prefix, quotes, and whitespace/newlines from pasted SSIDs."""
+    t = (raw_token or "").strip().strip('"').strip("'").strip()
+    if t.lower().startswith("bearer "):
+        t = t[7:].strip()
+    # Remove any embedded line breaks from terminal copy-paste
+    t = re.sub(r"[\r\n\t ]+", "", t)
+    return t
+
+
+def format_uuid_dashed(raw_uuid: str) -> str:
+    h = re.sub(r"[^0-9a-fA-F]", "", (raw_uuid or ""))
+    if len(h) != 32:
+        return "00000000-0000-0000-0000-000000000000"
+    h = h.lower()
+    return f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
+
+
+def format_uuid_undashed(raw_uuid: str) -> str:
+    h = re.sub(r"[^0-9a-fA-F]", "", (raw_uuid or ""))
+    return h.lower() if len(h) == 32 else "00000000000000000000000000000000"
+
+
+def fetch_mc_profile_from_token(raw_token: str, timeout: float = 10.0) -> dict[str, Any]:
+    """
+    Validate a Minecraft MSA access token (SSID) against Mojang's official profile endpoint
+    (same flow as Fabric-Session-Login's APIUtils.getProfileInfo).
+    Never logs or returns the token itself.
+    """
+    token = clean_mc_token(raw_token)
+    if not token or token == "0":
+        return {
+            "ok": False,
+            "valid": False,
+            "http_status": 0,
+            "error": "No access token provided.",
+        }
+    import urllib.error
+    import urllib.request
+
+    req = urllib.request.Request(
+        MC_PROFILE_API_URL,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+            "User-Agent": "CorzRenderRunner/2.0",
+        },
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status = getattr(resp, "status", 200)
+            body = json.loads(resp.read().decode("utf-8"))
+            raw_id = str(body.get("id") or "").strip()
+            name = str(body.get("name") or "").strip()
+            if status == 200 and len(re.sub(r"[^0-9a-fA-F]", "", raw_id)) == 32 and name:
+                return {
+                    "ok": True,
+                    "valid": True,
+                    "http_status": 200,
+                    "username": name,
+                    "uuid_undashed": format_uuid_undashed(raw_id),
+                    "uuid_dashed": format_uuid_dashed(raw_id),
+                }
+            return {
+                "ok": False,
+                "valid": False,
+                "http_status": status,
+                "error": f"Unexpected Mojang profile response (HTTP {status}).",
+            }
+    except urllib.error.HTTPError as exc:
+        code = int(getattr(exc, "code", 0) or 0)
+        if code in (401, 403):
+            msg = f"SSID / Access Token invalid or expired (Mojang HTTP {code}). Paste a fresh token."
+        elif code == 404:
+            msg = "This Microsoft account does not own a Minecraft Java profile (HTTP 404)."
+        else:
+            msg = f"Mojang profile API returned HTTP {code}."
+        return {"ok": False, "valid": False, "http_status": code, "error": msg}
+    except Exception as exc:
+        return {
+            "ok": False,
+            "valid": None,
+            "http_status": 0,
+            "error": f"Could not reach Mojang profile API: {exc}",
+        }
+
+
 def resolve_mojang_uuid(username: str, current_uuid: str) -> str:
     clean = (current_uuid or "").strip()
     if clean and clean != "00000000-0000-0000-0000-000000000000":
-        return clean
+        return format_uuid_dashed(clean)
     try:
         import urllib.request
         url = f"https://api.mojang.com/users/profiles/minecraft/{username.strip()}"
-        req = urllib.request.Request(url, headers={"User-Agent": "CorzRenderRunner/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "CorzRenderRunner/2.0"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             d = json.loads(resp.read().decode("utf-8"))
             raw = d.get("id", "")
             if len(raw) == 32:
-                return f"{raw[0:8]}-{raw[8:12]}-{raw[12:16]}-{raw[16:20]}-{raw[20:32]}"
+                return format_uuid_dashed(raw)
     except Exception:
         pass
     return "00000000-0000-0000-0000-000000000000"
@@ -107,6 +200,7 @@ class BotRuntime:
         self.held_keys: set[str] = set()
         self.last_exit_code: int | None = None
         self.last_error: str = ''
+        self.session_status: dict[str, Any] = {'state': 'unknown'}
 
     def ensure_game_dir(self) -> None:
         os.makedirs(self.game_dir, exist_ok=True)
@@ -211,6 +305,7 @@ class BotRuntime:
             "render_distance": int(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "6")),
             "proxy": st.safe_public_config(self.get_effective_proxy_cfg()),
             "last_ping": self.last_ping,
+            "session_status": self.session_status,
         }
 
     async def start(self) -> None:
@@ -315,15 +410,53 @@ class BotRuntime:
 
         while self.running:
             xmx = str(self.cfg.get("jvm_xmx") or os.environ.get("JVM_XMX", "2G"))
-            username = str(self.cfg.get("username") or "CorzBot")
-            uuid_val = str(self.cfg.get("uuid") or "00000000-0000-0000-0000-000000000000")
-            if self.cfg.get("access_token") and self.cfg.get("access_token") != "0":
-                resolved = resolve_mojang_uuid(username, uuid_val)
-                if resolved != uuid_val:
-                    uuid_val = resolved
-                    self.cfg["uuid"] = resolved
-            token = str(self.cfg.get("access_token") or "0")
-            user_type = "legacy" if (not token or token == "0") else "msa"
+            username = str(self.cfg.get("username") or "CorzBot").strip()
+            uuid_val = str(self.cfg.get("uuid") or "00000000-0000-0000-0000-000000000000").strip()
+            token = clean_mc_token(str(self.cfg.get("access_token") or "0"))
+            if not token:
+                token = "0"
+            user_type = "legacy" if token == "0" else "msa"
+            uuid_cli = format_uuid_undashed(uuid_val)
+            if user_type == "msa":
+                prof = fetch_mc_profile_from_token(token)
+                if prof.get("ok"):
+                    username = prof["username"]
+                    uuid_val = prof["uuid_dashed"]
+                    uuid_cli = prof["uuid_undashed"]
+                    self.cfg["username"] = username
+                    self.cfg["uuid"] = uuid_val
+                    self.cfg["access_token"] = token
+                    self.session_status = {
+                        "state": "valid",
+                        "username": username,
+                        "uuid": uuid_val,
+                        "http_status": 200,
+                        "checked_at": int(time.time()),
+                    }
+                elif prof.get("http_status") in (401, 403, 404):
+                    self.session_status = {
+                        "state": "invalid",
+                        "http_status": prof.get("http_status"),
+                        "error": prof.get("error", "Invalid or expired SSID."),
+                        "checked_at": int(time.time()),
+                    }
+                    self.last_error = self.session_status["error"]
+                    print(f"[bot-manager] {self.bot_id} AUTH WARNING: {self.last_error}", flush=True)
+                    resolved = resolve_mojang_uuid(username, uuid_val)
+                    uuid_cli = format_uuid_undashed(resolved)
+                else:
+                    self.session_status = {
+                        "state": "unverified",
+                        "error": prof.get("error", "Mojang API unreachable"),
+                        "checked_at": int(time.time()),
+                    }
+                    resolved = resolve_mojang_uuid(username, uuid_val)
+                    if resolved != uuid_val:
+                        uuid_val = resolved
+                        self.cfg["uuid"] = resolved
+                    uuid_cli = format_uuid_undashed(uuid_val)
+            else:
+                self.session_status = {"state": "cracked", "checked_at": int(time.time())}
             role = str(self.cfg.get("role") or "").strip()
 
             jvm_args = [
@@ -351,7 +484,7 @@ class BotRuntime:
                 "--gameDir", self.game_dir,
                 "--assetsDir", meta["assets_dir"],
                 "--assetIndex", meta["asset_index"],
-                "--uuid", uuid_val,
+                "--uuid", uuid_cli,
                 "--accessToken", token,
                 "--userType", user_type,
                 "--width", "1280",
@@ -367,7 +500,8 @@ class BotRuntime:
             stdout_path = os.path.join(self.game_dir, "logs", "stdout.log")
             mc_log = open(stdout_path, "ab", buffering=0)
             mc_log.write(f"\n=== [boot] Launching Minecraft ({username}, Xmx={xmx}) ===\n".encode("utf-8"))
-            self.last_error = ""
+            if self.session_status.get("state") != "invalid":
+                self.last_error = ""
             self.mc_proc = subprocess.Popen(
                 jvm_args + game_args,
                 cwd=self.game_dir,
@@ -525,9 +659,16 @@ class BotManager:
         return [b.public_summary() for b in sorted(self.bots.values(), key=lambda x: x.slot)]
 
     async def create_bot(self, data: dict[str, Any]) -> BotRuntime:
-        username = str(data.get("username") or "").strip()
+        acc_mode_pre = str(data.get("account_mode") or "").lower().strip()
+        raw_tok_pre = "0" if acc_mode_pre == "cracked" else clean_mc_token(str(data.get("access_token") or "0"))
+        resolved_prof: dict[str, Any] | None = None
+        if acc_mode_pre != "cracked" and raw_tok_pre and raw_tok_pre != "0":
+            resolved_prof = fetch_mc_profile_from_token(raw_tok_pre)
+            if resolved_prof.get("http_status") in (401, 403, 404):
+                raise ValueError(resolved_prof.get("error") or "SSID / Access Token rejected by Mojang.")
+        username = (resolved_prof["username"] if (resolved_prof and resolved_prof.get("ok")) else str(data.get("username") or "").strip())
         if not username:
-            raise ValueError("Username is required")
+            raise ValueError("Username is required (or paste a valid MSA Access Token to auto-fill).")
         base_id = _sanitize_id(data.get("id") or username)
         bid = base_id
         n = 2
@@ -547,9 +688,14 @@ class BotManager:
             pu = str(data.get("proxy_user") or "")
             pw = str(data.get("proxy_pass") or "")
 
-        acc_mode = str(data.get("account_mode") or "").lower().strip()
-        raw_tok = "0" if acc_mode == "cracked" else str(data.get("access_token") or "0").strip()
-        raw_uuid = "00000000-0000-0000-0000-000000000000" if acc_mode == "cracked" else str(data.get("uuid") or "00000000-0000-0000-0000-000000000000").strip()
+        acc_mode = acc_mode_pre
+        raw_tok = raw_tok_pre or "0"
+        if acc_mode == "cracked":
+            raw_uuid = "00000000-0000-0000-0000-000000000000"
+        elif resolved_prof and resolved_prof.get("ok"):
+            raw_uuid = resolved_prof["uuid_dashed"]
+        else:
+            raw_uuid = format_uuid_dashed(str(data.get("uuid") or "00000000-0000-0000-0000-000000000000").strip())
         cfg = {
             "username": username,
             "uuid": raw_uuid,
@@ -569,6 +715,10 @@ class BotManager:
             "auto_start": bool(data.get("auto_start", True)),
         }
         bot = BotRuntime(bid, self._next_free_slot(), cfg)
+        if resolved_prof and resolved_prof.get("ok"):
+            bot.session_status = {"state": "valid", "username": username, "uuid": raw_uuid, "http_status": 200, "checked_at": int(time.time())}
+        elif acc_mode == "cracked":
+            bot.session_status = {"state": "cracked", "checked_at": int(time.time())}
         bot.ensure_game_dir()
         self.bots[bid] = bot
         self._save_bots_json()
@@ -611,11 +761,30 @@ class BotManager:
         if acc_mode == "cracked":
             bot.cfg["access_token"] = "0"
             bot.cfg["uuid"] = "00000000-0000-0000-0000-000000000000"
+            bot.session_status = {"state": "cracked", "checked_at": int(time.time())}
+            bot.last_error = ""
         else:
-            if data.get("uuid") is not None and str(data.get("uuid")).strip():
-                bot.cfg["uuid"] = str(data["uuid"]).strip()
-            if data.get("access_token") is not None and str(data.get("access_token")).strip():
-                bot.cfg["access_token"] = str(data["access_token"]).strip()
+            new_tok = clean_mc_token(str(data.get("access_token") or ""))
+            if new_tok and new_tok != "0":
+                prof = fetch_mc_profile_from_token(new_tok)
+                if prof.get("http_status") in (401, 403, 404):
+                    raise ValueError(prof.get("error") or "SSID / Access Token rejected by Mojang.")
+                bot.cfg["access_token"] = new_tok
+                if prof.get("ok"):
+                    bot.cfg["username"] = prof["username"]
+                    bot.cfg["uuid"] = prof["uuid_dashed"]
+                    bot.session_status = {
+                        "state": "valid",
+                        "username": prof["username"],
+                        "uuid": prof["uuid_dashed"],
+                        "http_status": 200,
+                        "checked_at": int(time.time()),
+                    }
+                    bot.last_error = ""
+                elif data.get("uuid") is not None and str(data.get("uuid")).strip():
+                    bot.cfg["uuid"] = format_uuid_dashed(str(data["uuid"]).strip())
+            elif data.get("uuid") is not None and str(data.get("uuid")).strip():
+                bot.cfg["uuid"] = format_uuid_dashed(str(data["uuid"]).strip())
         if data.get("jvm_xmx"):
             bot.cfg["jvm_xmx"] = str(data["jvm_xmx"]).strip()
         if data.get("role") is not None:

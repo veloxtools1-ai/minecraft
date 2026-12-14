@@ -523,12 +523,16 @@
         </div>
         <div id="msaFields">
           <div class="field">
-            <label>UUID</label>
-            <input id="bfUuid" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
+            <label>MSA Access Token (SSID)</label>
+            <div class="row">
+              <input id="bfToken" type="password" placeholder="Paste SSID / Access Token (blank on edit = keep)" />
+              <button class="btn sm primary" type="button" onclick="validateTokenField()" style="white-space:nowrap;">Check &amp; Fill</button>
+            </div>
+            <div id="bfTokenStatus" style="font-size:11px;font-family:var(--mono);color:var(--dim);min-height:14px;"></div>
           </div>
           <div class="field">
-            <label>MSA Access Token</label>
-            <input id="bfToken" type="password" placeholder="Paste token (blank on edit = keep)" />
+            <label>UUID (auto-filled from token)</label>
+            <input id="bfUuid" type="text" placeholder="Auto-filled on Check & Fill or Save" />
           </div>
         </div>
         <div class="grid-2">
@@ -648,7 +652,7 @@
           <button class="btn sm primary" onclick="addMacro()">Save</button>
         </div>
       </div>
-      <div id="cmdOutput" class="terminal">Ready. Built-ins: /ping, /proxy, /status, /bots, /restart, /help — or any in-game /command.</div>
+      <div id="cmdOutput" class="terminal">Ready. Built-ins: /ping, /session, /proxy, /status, /bots, /restart, /help — or any in-game /command.</div>
       <div class="row">
         <input id="cmdInput" type="text" placeholder="Type /ping, /home 1, or chat..." onkeydown="if(event.key==='Enter') sendCmdInput()" />
         <button class="btn primary" onclick="sendCmdInput()">Send</button>
@@ -912,12 +916,14 @@ function renderBotsList() {
           <span class="pulse ${cls}"></span>
           <b>${b.username}</b>
           <span class="badge ${b.account_mode}">${b.account_mode}</span>
+          ${b.session_status?.state === 'invalid' ? `<span class="badge" style="background:rgba(239,68,68,0.18);color:#fca5a5;border-color:rgba(239,68,68,0.4);">SSID 401</span>` : ''}
+          ${b.session_status?.state === 'valid' ? `<span class="badge" style="background:rgba(16,185,129,0.16);color:#6ee7b7;border-color:rgba(16,185,129,0.35);">SSID OK</span>` : ''}
           ${b.role ? `<span class="badge">${b.role}</span>` : ''}
         </div>
         <span style="font-size:11px;color:var(--muted);">${statusTxt}</span>
       </div>
       <div style="font-size:11px;color:var(--dim);">${b.proxy.server_host}:${b.proxy.server_port} • ${pxTxt} • ${b.jvm_xmx}</div>
-      ${b.last_error && !b.mc_running ? `<div style="font-size:10.5px;color:#fca5a5;font-family:var(--mono);">${b.last_error.slice(0,110)}</div>` : ''}
+      ${b.last_error && (!b.mc_running || b.session_status?.state === 'invalid') ? `<div style="font-size:10.5px;color:#fca5a5;font-family:var(--mono);">${b.last_error.slice(0,140)}</div>` : ''}
       <div class="row">
         <button class="btn sm" onclick="selectBot('${b.id}')">Screen</button>
         ${b.running
@@ -973,6 +979,7 @@ function resetBotForm() {
   document.getElementById('bfXmx').value = '2G';
   document.getElementById('bfPerf').value = '20,6';
   document.getElementById('bfMsg').textContent = '';
+  document.getElementById('bfTokenStatus').textContent = '';
   toggleAccFields();
 }
 function editBot(id) {
@@ -989,8 +996,36 @@ function editBot(id) {
   document.getElementById('bfProxy').value = '';
   document.getElementById('bfRole').value = b.role || '';
   document.getElementById('bfXmx').value = b.jvm_xmx || '2G';
+  document.getElementById('bfTokenStatus').textContent = b.session_status?.state === 'invalid' ? ('Current token invalid: ' + (b.session_status.error || 'HTTP 401')) : '';
+  document.getElementById('bfTokenStatus').style.color = 'var(--red)';
   toggleAccFields();
   document.getElementById('botFormCard').scrollIntoView({ behavior: 'smooth' });
+}
+async function validateTokenField() {
+  const tok = document.getElementById('bfToken').value.trim();
+  const stEl = document.getElementById('bfTokenStatus');
+  if (!tok) {
+    stEl.style.color = 'var(--red)';
+    stEl.textContent = 'Paste an MSA access token first.';
+    return;
+  }
+  stEl.style.color = 'var(--muted)';
+  stEl.textContent = 'Checking token with Mojang...';
+  try {
+    const res = await api('/api/token/validate', { method: 'POST', body: JSON.stringify({ access_token: tok }) });
+    if (res.ok && res.valid) {
+      document.getElementById('bfUser').value = res.username || '';
+      document.getElementById('bfUuid').value = res.uuid_dashed || '';
+      stEl.style.color = 'var(--green)';
+      stEl.textContent = `VALID: ${res.username} (${res.uuid_dashed})`;
+    } else {
+      stEl.style.color = 'var(--red)';
+      stEl.textContent = res.error || 'Token invalid or expired.';
+    }
+  } catch (e) {
+    stEl.style.color = 'var(--red)';
+    stEl.textContent = e.message || 'Validation failed.';
+  }
 }
 async function submitBotForm() {
   const editId = document.getElementById('bfEditId').value.trim();
@@ -1008,7 +1043,11 @@ async function submitBotForm() {
     max_fps: fps, render_distance: rd, start_now: true, restart: true,
   };
   const msg = document.getElementById('bfMsg');
-  if (!payload.username) { msg.style.color = 'var(--red)'; msg.textContent = 'Username required.'; return; }
+  if (!payload.username && !(payload.account_mode === 'msa' && payload.access_token)) {
+    msg.style.color = 'var(--red)';
+    msg.textContent = 'Username required (or paste a valid MSA token to auto-fill).';
+    return;
+  }
   msg.style.color = 'var(--muted)'; msg.textContent = editId ? 'Updating...' : 'Launching...';
   const res = editId
     ? await api(`/api/bots/${encodeURIComponent(editId)}`, { method: 'PUT', body: JSON.stringify(payload) })

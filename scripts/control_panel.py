@@ -387,11 +387,26 @@ async def handle_custom_command(bot: bm.BotRuntime, cmd_raw: str, force_ingame: 
             r = await bot.restart_mc()
             return {"ok": r["ok"], "type": "restart", "output": r.get("message", "")}
 
+        if lower == "/session":
+            tok = bm.clean_mc_token(str(bot.cfg.get("access_token") or ""))
+            if not tok or tok == "0":
+                bot.session_status = {"state": "cracked", "checked_at": int(time.time())}
+                return {"ok": True, "type": "session", "output": f"[{bot.bot_id}] Account mode: CRACKED / OFFLINE (no MSA token)."}
+            prof = await asyncio.to_thread(bm.fetch_mc_profile_from_token, tok)
+            if prof.get("ok"):
+                bot.cfg["username"] = prof["username"]
+                bot.cfg["uuid"] = prof["uuid_dashed"]
+                bot.session_status = {"state": "valid", "username": prof["username"], "uuid": prof["uuid_dashed"], "http_status": 200, "checked_at": int(time.time())}
+                bot.last_error = ""
+                return {"ok": True, "type": "session", "output": f"[{bot.bot_id}] SESSION VALID -> {prof['username']} ({prof['uuid_dashed']}) [HTTP 200]", "profile": prof}
+            bot.session_status = {"state": "invalid" if prof.get("http_status") in (401, 403, 404) else "unverified", "http_status": prof.get("http_status"), "error": prof.get("error"), "checked_at": int(time.time())}
+            return {"ok": False, "type": "session", "output": f"[{bot.bot_id}] SESSION INVALID -> {prof.get('error')}", "profile": prof}
+
         if lower == "/help":
             return {
                 "ok": True,
                 "type": "help",
-                "output": "Panel commands: /ping, /ping --ingame, /proxy (status|off|test|host:port:user:pass), /status, /bots, /restart. Any other text or /command is sent straight into the selected bot's Minecraft chat.",
+                "output": "Panel commands: /ping, /ping --ingame, /session, /proxy (status|off|test|host:port:user:pass), /status, /bots, /restart. Any other text or /command is sent straight into the selected bot's Minecraft chat.",
             }
 
     res = await send_ingame_chat(bot, cmd)
@@ -805,6 +820,17 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 await send_json(writer, {"ok": False, "error": "Payload too large"}, status=413)
                 return
             body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
+
+        # --- TOKEN / SESSION VALIDATION (Fabric-Session-Login Mojang profile flow) ---
+        if path == "/api/token/validate" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                tok = str(data.get("access_token") or data.get("token") or "")
+                res = await asyncio.to_thread(bm.fetch_mc_profile_from_token, tok)
+                await send_json(writer, res, status=200)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "valid": False, "error": str(exc)}, status=400)
+            return
 
         # --- MULTI-BOT ROUTES ---
         if path == "/api/bots" and method == "GET":
