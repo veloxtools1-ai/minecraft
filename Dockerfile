@@ -21,6 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     x11vnc \
     novnc \
     websockify \
+    ffmpeg \
     mesa-utils \
     libgl1-mesa-dri \
     libglx-mesa0 \

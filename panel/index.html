@@ -201,6 +201,10 @@
     font-size: 12px; color: var(--muted);
   }
   .stage-body { position: relative; flex: 1; min-height: 0; background: #000; }
+  #streamImg {
+    width: 100%; height: 100%; object-fit: contain; background: #000;
+    display: block; user-select: none; -webkit-user-drag: none; cursor: crosshair;
+  }
   #vncFrame { width: 100%; height: 100%; border: 0; display: block; background: #000; }
 
   /* Smart Live Boot / Crash Overlay (never leaves user staring at mysterious black screen) */
@@ -458,13 +462,15 @@
           <option value="1.5">1.5x</option>
           <option value="2.2">2.2x</option>
         </select>
+        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Switch between 15 FPS Live Stream and noVNC">15 FPS Stream</button>
         <button class="btn sm" onclick="reloadVnc()">Reload</button>
         <button class="btn sm" id="btnToggleDock" onclick="toggleDock()">Full Screen</button>
         <button class="btn sm" onclick="toggleFullScreen()">Browser FS</button>
       </div>
     </div>
     <div class="stage-body">
-      <iframe id="vncFrame" src="about:blank" allowfullscreen></iframe>
+      <img id="streamImg" alt="Live Minecraft Stream" />
+      <iframe id="vncFrame" src="about:blank" style="display:none;" allowfullscreen></iframe>
       <div id="playCaptureLayer" tabindex="0"></div>
       <div id="playHudBanner">
         <span class="pulse on"></span>
@@ -938,12 +944,52 @@ function renderBotsList() {
   }
 }
 
+let viewMode = 'stream'; // 'stream' (15 FPS push MJPEG) or 'novnc'
+function toggleViewMode() {
+  viewMode = (viewMode === 'stream') ? 'novnc' : 'stream';
+  const btn = document.getElementById('btnViewMode');
+  btn.textContent = viewMode === 'stream' ? '15 FPS Stream' : 'noVNC';
+  btn.className = viewMode === 'stream' ? 'btn sm green' : 'btn sm';
+  reloadVnc();
+}
 function reloadVnc() {
   const b = getActiveBot();
   const frame = document.getElementById('vncFrame');
-  if (!b) { frame.src = 'about:blank'; return; }
-  frame.src = `/novnc/${encodeURIComponent(b.id)}/vnc.html?autoconnect=true&resize=scale&path=novnc/${encodeURIComponent(b.id)}/websockify&t=${Date.now()}`;
+  const img = document.getElementById('streamImg');
+  if (!b) { frame.src = 'about:blank'; img.src = ''; return; }
+  if (viewMode === 'stream') {
+    frame.style.display = 'none';
+    frame.src = 'about:blank';
+    img.style.display = 'block';
+    img.src = `/api/stream/${encodeURIComponent(b.id)}?fps=15&q=8&t=${Date.now()}`;
+  } else {
+    img.style.display = 'none';
+    img.src = '';
+    frame.style.display = 'block';
+    frame.src = `/novnc/${encodeURIComponent(b.id)}/vnc.html?autoconnect=true&resize=scale&quality=4&compression=6&path=novnc/${encodeURIComponent(b.id)}/websockify&t=${Date.now()}`;
+  }
 }
+document.addEventListener('DOMContentLoaded', () => {
+  const img = document.getElementById('streamImg');
+  if (!img) return;
+  const sendStreamClick = (e, btnName) => {
+    const b = getActiveBot();
+    if (!b || !img.naturalWidth || !img.naturalHeight) return;
+    const rect = img.getBoundingClientRect();
+    const scale = Math.min(rect.width / img.naturalWidth, rect.height / img.naturalHeight);
+    const drawnW = img.naturalWidth * scale;
+    const drawnH = img.naturalHeight * scale;
+    const offX = (rect.width - drawnW) / 2;
+    const offY = (rect.height - drawnH) / 2;
+    const x = Math.round((e.clientX - rect.left - offX) / scale);
+    const y = Math.round((e.clientY - rect.top - offY) / scale);
+    if (x >= 0 && y >= 0 && x < img.naturalWidth && y < img.naturalHeight) {
+      moveAct({ action: 'click_at', x, y, button: btnName });
+    }
+  };
+  img.addEventListener('click', (e) => sendStreamClick(e, 'left'));
+  img.addEventListener('contextmenu', (e) => { e.preventDefault(); sendStreamClick(e, 'right'); });
+});
 
 function toggleFullScreen() {
   const el = document.querySelector('.stage');

@@ -50,6 +50,8 @@ DEFAULT_MACROS = [
     {"label": "Home 1", "command": "/home 1"},
     {"label": "Orders", "command": "/order"},
     {"label": "Balance", "command": "/bal"},
+    {"label": "Dirt Test", "command": ".dirttest 12 3"},
+    {"label": "Stop Dirt", "command": ".dirttest stop"},
 ]
 
 
@@ -226,6 +228,15 @@ async def handle_move_action(bot: bm.BotRuntime, payload: dict[str, Any]) -> dic
         ok, msg = _run_xdotool(bot, ["click", btn_num])
         return {"ok": ok, "action": "click", "button": btn, "detail": msg}
 
+    if action == "click_at":
+        w, h = bm.parse_resolution(bot.cfg.get("resolution"))
+        x = max(0, min(w - 1, int(payload.get("x", 0))))
+        y = max(0, min(h - 1, int(payload.get("y", 0))))
+        btn = str(payload.get("button", "left")).lower()
+        btn_num = "3" if btn == "right" else "1"
+        ok, msg = _run_xdotool(bot, ["mousemove", "--sync", str(x), str(y), "click", btn_num])
+        return {"ok": ok, "action": "click_at", "x": x, "y": y, "button": btn, "detail": msg}
+
     if action == "look":
         dx = max(-400, min(400, int(payload.get("dx", 0))))
         dy = max(-300, min(300, int(payload.get("dy", 0))))
@@ -262,7 +273,7 @@ def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 100) -> 
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             all_lines = f.read().splitlines()
         if source == "chat":
-            all_lines = [l for l in all_lines if any(k in l for k in ("[CHAT]", "[ACTIONBAR]", "[SERVER_CHAT]", "ChatHud"))]
+            all_lines = [l for l in all_lines if any(k in l for k in ("[CHAT]", "[ACTIONBAR]", "[SERVER_CHAT]", "[DirtNavTest]", "ChatHud"))]
         return all_lines[-lines:]
     except Exception:
         return []
@@ -631,6 +642,70 @@ async def send_json(
     await send_http_response(writer, status, reason, json.dumps(data).encode("utf-8"), extra_headers=extra_headers)
 
 
+async def handle_mjpeg_stream(
+    bot: bm.BotRuntime,
+    query: dict[str, list[str]],
+    writer: asyncio.StreamWriter,
+) -> None:
+    """Push-stream Xvfb display as HTTP MJPEG via ffmpeg x11grab (zero VNC RTT cap)."""
+    import shutil
+    if not shutil.which("ffmpeg"):
+        await send_http_response(writer, 503, "Service Unavailable", b"ffmpeg not installed", "text/plain")
+        return
+    fps = max(5, min(20, int((query.get("fps") or ["15"])[0])))
+    q = max(4, min(18, int((query.get("q") or ["8"])[0])))
+    w, h = bm.parse_resolution(bot.cfg.get("resolution"))
+    proc = await asyncio.create_subprocess_exec(
+        "ffmpeg",
+        "-loglevel", "error",
+        "-f", "x11grab",
+        "-framerate", str(fps),
+        "-video_size", f"{w}x{h}",
+        "-i", bot.display,
+        "-c:v", "mjpeg",
+        "-q:v", str(q),
+        "-f", "mpjpeg",
+        "-boundary_tag", "frame",
+        "-",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    hdrs = (
+        "HTTP/1.1 200 OK\r\n"
+        "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+        "Cache-Control: no-store, no-cache, must-revalidate\r\n"
+        "Pragma: no-cache\r\n"
+        "Connection: close\r\n\r\n"
+    ).encode("utf-8")
+    try:
+        writer.write(hdrs)
+        await writer.drain()
+        assert proc.stdout is not None
+        while True:
+            chunk = await proc.stdout.read(32768)
+            if not chunk:
+                break
+            writer.write(chunk)
+            await writer.drain()
+    except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
+        pass
+    except Exception:
+        pass
+    finally:
+        try:
+            proc.terminate()
+            await asyncio.wait_for(proc.wait(), timeout=2.0)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
 async def proxy_to_novnc(
     novnc_port: int,
     method: str,
@@ -789,6 +864,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 await send_json(writer, {"ok": True, "kind": kind, "name": safe_name, "size_bytes": written})
             except Exception as exc:
                 await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        # 5a. High-FPS Push MJPEG Stream (/api/stream/<bot_id>)
+        if path.startswith("/api/stream/") and method == "GET":
+            bid = path[len("/api/stream/"):].strip("/")
+            bot = MANAGER.get_bot(bid or None)
+            await handle_mjpeg_stream(bot, query, writer)
             return
 
         # 5b. Native Play Mode WebSocket (/ws/input/<bot_id>)
