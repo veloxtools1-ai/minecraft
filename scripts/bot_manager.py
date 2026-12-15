@@ -192,6 +192,10 @@ class BotRuntime:
         self.bot_id = bot_id
         self.slot = slot  # 0, 1, 2...
         self.cfg = cfg
+
+    @property
+    def username(self) -> str:
+        return str(self.cfg.get('username') or self.bot_id)
         self.display_num = 99 + slot
         self.display = f":{self.display_num}"
         self.vnc_port = 5900 + slot
