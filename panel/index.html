@@ -503,6 +503,30 @@
 
     <!-- BOTS PANE -->
     <div id="pane-bots" class="pane active">
+      <div class="card" style="border-color:rgba(99,102,241,0.55);background:linear-gradient(135deg,rgba(99,102,241,0.14),rgba(6,182,212,0.08));">
+        <div class="card-title">
+          <span style="color:#a5b4fc;">One-Click 2-Bot Auto-Build</span>
+          <span class="badge" style="background:rgba(16,185,129,0.18);color:#6ee7b7;">Skip Lava: OFF</span>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
+          Makes Leader host + <b>Auto-Align</b> + start building (Skip Lava OFF) and connects Worker automatically. Both bots must be in-game (no GUI open).
+        </div>
+        <div class="grid-2" style="margin-bottom:8px;">
+          <div class="field" style="margin-bottom:0;">
+            <label>Leader Bot</label>
+            <select id="ocLeaderSelect"></select>
+          </div>
+          <div class="field" style="margin-bottom:0;">
+            <label>Worker Bot</label>
+            <select id="ocWorkerSelect"></select>
+          </div>
+        </div>
+        <div class="row">
+          <button id="btnOneClickLaunch" class="btn primary" style="flex:1;" onclick="oneClickLaunch2Bot('start')">Auto-Align &amp; Start (Leader + Worker)</button>
+          <button class="btn sm danger" onclick="oneClickLaunch2Bot('stop')">Stop Both</button>
+        </div>
+        <div id="ocLaunchMsg" style="margin-top:6px;font-size:11px;font-family:var(--mono);color:var(--muted);"></div>
+      </div>
       <div class="card" style="border-color:rgba(16,185,129,0.35);background:rgba(16,185,129,0.06);">
         <div class="card-title">
           <span style="color:#6ee7b7;">Overnight 2-Bot Local World</span>
@@ -933,6 +957,7 @@ function dismissOverlay() {
 
 function renderBotsList() {
   document.getElementById('botCountLabel').textContent = `${bots.length} total`;
+  syncOneClickSelectors();
   refreshOvernightTelemetry();
   const box = document.getElementById('botsList');
   box.innerHTML = '';
@@ -1203,6 +1228,71 @@ async function botPower(id, action) {
   if (id === activeBotId && action !== 'stop') setTimeout(reloadVnc, 1800);
 }
 function activeBotPower(action) { if (activeBotId) botPower(activeBotId, action); }
+function syncOneClickSelectors() {
+  const lSel = document.getElementById('ocLeaderSelect');
+  const wSel = document.getElementById('ocWorkerSelect');
+  if (!lSel || !wSel) return;
+  const prevL = lSel.value;
+  const prevW = wSel.value;
+  lSel.innerHTML = '';
+  wSel.innerHTML = '';
+  for (const b of bots) {
+    const label = `${b.username}${b.mc_running ? ' (ON)' : ' (OFF)'}`;
+    const o1 = document.createElement('option'); o1.value = b.id; o1.textContent = label; lSel.appendChild(o1);
+    const o2 = document.createElement('option'); o2.value = b.id; o2.textContent = label; wSel.appendChild(o2);
+  }
+  const defLeader = bots.find(b => b.id === prevL)
+    || bots.find(b => (b.role || '').toLowerCase() === 'leader' && b.mc_running)
+    || bots.find(b => (b.role || '').toLowerCase() === 'leader')
+    || bots.find(b => b.mc_running)
+    || bots[0];
+  const defWorker = bots.find(b => b.id === prevW && (!defLeader || b.id !== defLeader.id))
+    || bots.find(b => (b.role || '').toLowerCase() === 'worker' && b.mc_running && (!defLeader || b.id !== defLeader.id))
+    || bots.find(b => (b.role || '').toLowerCase() === 'worker' && (!defLeader || b.id !== defLeader.id))
+    || bots.find(b => b.mc_running && (!defLeader || b.id !== defLeader.id))
+    || bots.find(b => !defLeader || b.id !== defLeader.id);
+  if (defLeader) lSel.value = defLeader.id;
+  if (defWorker) wSel.value = defWorker.id;
+}
+
+async function oneClickLaunch2Bot(action = 'start') {
+  const m = document.getElementById('ocLaunchMsg');
+  const btn = document.getElementById('btnOneClickLaunch');
+  const leaderId = document.getElementById('ocLeaderSelect')?.value || '';
+  const workerId = document.getElementById('ocWorkerSelect')?.value || '';
+  if (leaderId && workerId && leaderId === workerId) {
+    m.style.color = 'var(--red)';
+    m.textContent = 'Pick two different bots for Leader and Worker.';
+    return;
+  }
+  if (btn) btn.disabled = true;
+  m.style.color = 'var(--muted)';
+  m.textContent = action === 'stop'
+    ? 'Stopping AutoBuilder & Multi-Bot on both bots...'
+    : 'Configuring Leader (Auto-Align + Host, Skip Lava OFF) & connecting Worker (~4s)...';
+  try {
+    const res = await api('/api/autobuild/launch', {
+      method: 'POST',
+      body: JSON.stringify({ action, leader_id: leaderId, worker_id: workerId }),
+    });
+    if (res.ok) {
+      m.style.color = 'var(--green)';
+      m.textContent = action === 'stop'
+        ? `Stopped both: ${res.leader} & ${res.worker}.`
+        : `LIVE! Leader ${res.leader} auto-aligned & hosting -> Worker ${res.worker} connected (Skip Lava OFF).`;
+      await refreshBots(false);
+    } else {
+      m.style.color = 'var(--red)';
+      m.textContent = res.error || 'One-Click launch failed.';
+    }
+  } catch (e) {
+    m.style.color = 'var(--red)';
+    m.textContent = e.message || 'One-Click launch error.';
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function startOvernight2Bot() {
   const m = document.getElementById('ovLanMsg');
   m.style.color = 'var(--muted)';

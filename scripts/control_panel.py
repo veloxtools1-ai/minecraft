@@ -1119,6 +1119,123 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, res)
             return
 
+        # --- ONE-CLICK LIVE SERVER 2-BOT AUTO-ALIGN & LAUNCH ---
+        if path == "/api/autobuild/launch" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                action = str(data.get("action") or "start").strip().lower()
+                schematic = str(data.get("schematic") or "").strip()
+                req_leader = str(data.get("leader_id") or "").strip()
+                req_worker = str(data.get("worker_id") or "").strip()
+
+                all_bots = list(MANAGER.bots.values())
+                running_bots = [b for b in all_bots if b.mc_proc and b.mc_proc.poll() is None]
+
+                def pick_leader():
+                    if req_leader and req_leader in MANAGER.bots:
+                        return MANAGER.bots[req_leader]
+                    for b in running_bots:
+                        if (b.cfg.get("role") or "").lower() == "leader":
+                            return b
+                    return running_bots[0] if running_bots else (all_bots[0] if all_bots else None)
+
+                leader = pick_leader()
+
+                def pick_worker():
+                    if req_worker and req_worker in MANAGER.bots and (not leader or req_worker != leader.bot_id):
+                        return MANAGER.bots[req_worker]
+                    for b in running_bots:
+                        if leader and b.bot_id == leader.bot_id:
+                            continue
+                        if (b.cfg.get("role") or "").lower() == "worker":
+                            return b
+                    for b in running_bots:
+                        if not leader or b.bot_id != leader.bot_id:
+                            return b
+                    for b in all_bots:
+                        if not leader or b.bot_id != leader.bot_id:
+                            return b
+                    return None
+
+                worker = pick_worker()
+                if not leader or not worker:
+                    await send_json(writer, {
+                        "ok": False,
+                        "error": "Need at least 2 bot instances configured (1 Leader + 1 Worker).",
+                    }, status=400)
+                    return
+
+                if not leader.mc_proc or leader.mc_proc.poll() is not None:
+                    await send_json(writer, {
+                        "ok": False,
+                        "error": f"Leader bot '{leader.username}' is not running. Start both bots and join the server first.",
+                    }, status=400)
+                    return
+                if not worker.mc_proc or worker.mc_proc.poll() is not None:
+                    await send_json(writer, {
+                        "ok": False,
+                        "error": f"Worker bot '{worker.username}' is not running. Start both bots and join the server first.",
+                    }, status=400)
+                    return
+
+                if action == "stop":
+                    l_res = await send_ingame_chat(leader, ".corz stop")
+                    w_res = await send_ingame_chat(worker, ".corz stop")
+                    await send_json(writer, {
+                        "ok": bool(l_res.get("ok") and w_res.get("ok")),
+                        "action": "stop",
+                        "leader": leader.username,
+                        "worker": worker.username,
+                        "leader_res": l_res,
+                        "worker_res": w_res,
+                    })
+                    return
+
+                # Update saved panel roles so badges reflect Leader + Worker cleanly
+                try:
+                    MANAGER.update_bot(leader.bot_id, {"role": "leader"})
+                    MANAGER.update_bot(worker.bot_id, {"role": "worker"})
+                except Exception:
+                    pass
+
+                leader_cmd = f".corz leader {schematic}".strip() if schematic else ".corz leader"
+                l_res = await send_ingame_chat(leader, leader_cmd)
+                if not l_res.get("ok"):
+                    await send_json(writer, {
+                        "ok": False,
+                        "error": f"Failed to trigger Leader '{leader.username}': {l_res.get('error')}",
+                        "leader_res": l_res,
+                    }, status=400)
+                    return
+
+                # Give Leader 3.0s to finish async schematic load, auto-align, and bind TCP host
+                await asyncio.sleep(3.0)
+                w_res = await send_ingame_chat(worker, ".corz worker 127.0.0.1 2")
+                if not w_res.get("ok"):
+                    await send_json(writer, {
+                        "ok": False,
+                        "error": f"Leader '{leader.username}' started, but Worker '{worker.username}' failed: {w_res.get('error')}",
+                        "leader": leader.username,
+                        "worker": worker.username,
+                        "leader_res": l_res,
+                        "worker_res": w_res,
+                    }, status=400)
+                    return
+
+                await send_json(writer, {
+                    "ok": True,
+                    "action": "start",
+                    "leader": leader.username,
+                    "worker": worker.username,
+                    "leader_cmd": leader_cmd,
+                    "worker_cmd": ".corz worker 127.0.0.1 2",
+                    "leader_res": l_res,
+                    "worker_res": w_res,
+                })
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
         # --- TOKEN / SESSION VALIDATION (Fabric-Session-Login Mojang profile flow) ---
         if path == "/api/token/validate" and method == "POST":
             try:
