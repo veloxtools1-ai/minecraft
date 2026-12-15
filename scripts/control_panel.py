@@ -262,7 +262,8 @@ def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 100) -> 
                 out = out[-(lines - len(st_lines)):] + ["--- JVM stdout ---"] + st_lines
         return out[-lines:]
     if source == "placement":
-        path = os.path.join(bot.game_dir, "corz-autobuilder", "placement-debug-latest.log")
+        cfg_p = os.path.join(bot.game_dir, "config", "corz-autobuilder", "placement-debug-latest.log")
+        path = cfg_p if os.path.isfile(cfg_p) else os.path.join(bot.game_dir, "corz-autobuilder", "placement-debug-latest.log")
     elif source == "stdout":
         path = os.path.join(bot.game_dir, "logs", "stdout.log")
     else:
