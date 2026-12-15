@@ -259,37 +259,6 @@ class BotRuntime:
             with open(opts_dst, "w", encoding="utf-8") as f:
                 f.write(txt)
 
-        # Seed llvmpipe-tuned Sodium config (disables persistent mapping for smooth CPU OpenGL)
-        sodium_cfg_path = os.path.join(self.game_dir, "config", "sodium-options.json")
-        if not os.path.isfile(sodium_cfg_path):
-            sodium_cfg = {
-                "quality": {
-                    "weather_quality": "FAST",
-                    "leaves_quality": "FAST",
-                    "enable_vignette": False,
-                },
-                "advanced": {
-                    "enable_memory_tracing": False,
-                    "use_advanced_staging_buffers": False,
-                    "cpu_render_ahead_limit": 2,
-                },
-                "performance": {
-                    "chunk_builder_threads": 2,
-                    "always_defer_chunk_updates_v2": True,
-                    "animate_only_visible_textures": True,
-                    "use_entity_culling": True,
-                    "use_fog_occlusion": True,
-                    "use_block_face_culling": True,
-                    "use_no_error_g_l_context": True,
-                },
-                "notifications": {
-                    "has_cleared_donation_button": True,
-                    "has_seen_donation_prompt": True,
-                },
-            }
-            with open(sodium_cfg_path, "w", encoding="utf-8") as f:
-                json.dump(sodium_cfg, f, indent=2)
-
         self.write_proxy_file()
 
     def write_proxy_file(self) -> None:
@@ -339,6 +308,7 @@ class BotRuntime:
             "slot": self.slot,
             "username": self.cfg.get("username", "CorzBot"),
             "role": self.cfg.get("role", ""),
+            "supply_mode": self.cfg.get("supply_mode", "auto"),
             "jvm_xmx": self.cfg.get("jvm_xmx", "3G"),
             "auto_start": bool(self.cfg.get("auto_start", True)),
             "running": self.running,
@@ -533,6 +503,19 @@ class BotRuntime:
                 "-Dcorz.localWorld=true" if is_local_target else "-Dcorz.remoteTunnel=true",
             ]
             if role and (self.cfg.get("overnight_enabled") or os.environ.get("ENABLE_OVERNIGHT_HARNESS", "false").lower() == "true"):
+                supply_mode = str(self.cfg.get("supply_mode") or "auto").strip().lower()
+                if supply_mode == "auto":
+                    use_real_server = not is_local_target
+                    use_order_gui = use_real_server
+                elif supply_mode == "real_order":
+                    use_real_server = True
+                    use_order_gui = True
+                elif supply_mode == "real_chests":
+                    use_real_server = True
+                    use_order_gui = False
+                else:
+                    use_real_server = False
+                    use_order_gui = False
                 jvm_args.extend([
                     f"-Dcorz.overnightRole={role}",
                     f"-Dcorz.overnightSchematic={self.cfg.get('overnight_schematic', 'McDs_64_Module_Farm_CLEAN_42552_NoDecor.litematic')}",
@@ -542,6 +525,10 @@ class BotRuntime:
                     "-Dcorz.overnightOriginX=0",
                     "-Dcorz.overnightOriginZ=0",
                 ])
+                if use_real_server:
+                    jvm_args.append("-Dcorz.overnightRealServer=true")
+                if use_order_gui:
+                    jvm_args.append("-Dcorz.overnightUseOrder=true")
             extra = os.environ.get("EXTRA_JVM_ARGS", "").strip()
             if extra:
                 jvm_args.extend(extra.split())
@@ -560,11 +547,15 @@ class BotRuntime:
                 "--width", str(parse_resolution(self.cfg.get("resolution"))[0]),
                 "--height", str(parse_resolution(self.cfg.get("resolution"))[1]),
             ]
+            srv_host_raw = str(self.cfg.get("server_host") or "donutsmp.net").strip() or "donutsmp.net"
+            srv_port_raw = int(self.cfg.get("server_port") or 25565)
+            use_proxy_tunnel = bool(self.cfg.get("proxy_enabled", False) and str(self.cfg.get("proxy_host") or "").strip())
+            connect_target = f"127.0.0.1:{self.tunnel_port}" if use_proxy_tunnel else f"{srv_host_raw}:{srv_port_raw}"
             if self.cfg.get("auto_connect", True):
-                game_args.extend(["--quickPlayMultiplayer", f"127.0.0.1:{self.tunnel_port}"])
+                game_args.extend(["--quickPlayMultiplayer", connect_target])
 
             print(
-                f"[bot-manager] Launching {self.bot_id} ({username}) on {self.display} via 127.0.0.1:{self.tunnel_port} (Xmx={xmx})",
+                f"[bot-manager] Launching {self.bot_id} ({username}) on {self.display} -> {connect_target} (proxy={use_proxy_tunnel}, Xmx={xmx})",
                 flush=True,
             )
             stdout_path = os.path.join(self.game_dir, "logs", "stdout.log")
@@ -898,6 +889,7 @@ class BotManager:
             "proxy_pass": pw,
             "jvm_xmx": str(data.get("jvm_xmx") or "2G").strip(),
             "role": str(data.get("role") or "worker").strip(),
+            "supply_mode": str(data.get("supply_mode") or "auto").strip().lower(),
             "auto_start": bool(data.get("auto_start", True)),
         }
         bot = BotRuntime(bid, self._next_free_slot(), cfg)
@@ -975,6 +967,8 @@ class BotManager:
             bot.cfg["jvm_xmx"] = str(data["jvm_xmx"]).strip()
         if data.get("role") is not None:
             bot.cfg["role"] = str(data["role"]).strip()
+        if data.get("supply_mode") is not None:
+            bot.cfg["supply_mode"] = str(data["supply_mode"] or "auto").strip().lower()
         if data.get("max_fps"):
             bot.cfg["max_fps"] = int(data["max_fps"])
         if data.get("render_distance"):

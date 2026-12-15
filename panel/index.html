@@ -564,6 +564,15 @@
           <label>SOCKS5 Proxy (host:port:user:pass — optional)</label>
           <input id="bfProxy" type="password" placeholder="Leave blank for Direct or keep saved" />
         </div>
+        <div class="field">
+          <label>Supply Mode (Chests + /order vs Local /give)</label>
+          <select id="bfSupplyMode">
+            <option value="auto" selected>Auto (Remote = Real Chests + /order, Local = /give)</option>
+            <option value="real_order">Real Server: /home 1 Chests + /order (DonutSMP)</option>
+            <option value="real_chests">Real Server: /home 1 Chests Only (No /order, No /give)</option>
+            <option value="test_give">Test Server: /give + /clear (Local OP only)</option>
+          </select>
+        </div>
         <div class="grid-3">
           <div class="field">
             <label>Role</label>
@@ -1097,6 +1106,7 @@ function resetBotForm() {
   document.getElementById('bfToken').value = '';
   document.getElementById('bfProxy').value = '';
   document.getElementById('bfRole').value = 'worker';
+  document.getElementById('bfSupplyMode').value = 'auto';
   document.getElementById('bfXmx').value = '2G';
   document.getElementById('bfPerf').value = '20,2,640x360';
   document.getElementById('bfMsg').textContent = '';
@@ -1116,6 +1126,7 @@ function editBot(id) {
   document.getElementById('bfSrvPort').value = b.proxy.server_port || 25565;
   document.getElementById('bfProxy').value = '';
   document.getElementById('bfRole').value = b.role || '';
+  document.getElementById('bfSupplyMode').value = b.supply_mode || 'auto';
   document.getElementById('bfXmx').value = b.jvm_xmx || '2G';
   document.getElementById('bfTokenStatus').textContent = b.session_status?.state === 'invalid' ? ('Current token invalid: ' + (b.session_status.error || 'HTTP 401')) : '';
   document.getElementById('bfTokenStatus').style.color = 'var(--red)';
@@ -1160,6 +1171,7 @@ async function submitBotForm() {
     server_port: parseInt(document.getElementById('bfSrvPort').value || '25565', 10),
     proxy_string: document.getElementById('bfProxy').value.trim(),
     role: document.getElementById('bfRole').value,
+    supply_mode: document.getElementById('bfSupplyMode').value,
     jvm_xmx: document.getElementById('bfXmx').value,
     max_fps: fps, render_distance: rd, resolution: resStr || '640x360', start_now: true, restart: true,
   };

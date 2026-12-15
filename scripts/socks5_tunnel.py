@@ -311,6 +311,65 @@ async def measure_mc_ping(cfg: dict[str, Any] | None = None, timeout: float = 10
                 pass
 
 
+def _decode_varint_from_buf(buf: bytes, pos: int) -> tuple[int, int]:
+    num = 0
+    shift = 0
+    while True:
+        if pos >= len(buf):
+            raise ValueError("incomplete varint")
+        b = buf[pos]
+        pos += 1
+        num |= (b & 0x7F) << shift
+        if not (b & 0x80):
+            return num, pos
+        shift += 7
+        if shift > 35:
+            raise ValueError("varint too big")
+
+
+def rewrite_mc_handshake(initial: bytes, target_host: str, target_port: int) -> bytes:
+    """Rewrite Minecraft C2S Handshake server_address/port from 127.0.0.1 -> real target_host:target_port.
+    Required for virtual-hosted servers (Aternos, Minehut, Velocity/Bungee) when routed through local tunnel.
+    Falls back cleanly to original bytes on any non-standard packet.
+    """
+    if not initial or initial[0] == 0xFE:
+        return initial
+    try:
+        pkt_len, pos = _decode_varint_from_buf(initial, 0)
+        pkt_end = pos + pkt_len
+        if pkt_len <= 0 or pkt_end > len(initial):
+            return initial
+        pkt_id, p = _decode_varint_from_buf(initial, pos)
+        if pkt_id != 0x00:
+            return initial
+        proto_ver, p = _decode_varint_from_buf(initial, p)
+        host_len, p = _decode_varint_from_buf(initial, p)
+        if p + host_len + 2 > pkt_end:
+            return initial
+        orig_host = initial[p:p + host_len].decode("utf-8", errors="ignore")
+        p += host_len
+        p += 2  # skip orig uint16 port
+        next_state, p = _decode_varint_from_buf(initial, p)
+        if p != pkt_end or next_state not in (1, 2, 3):
+            return initial
+        # Preserve any Forge/FML suffix (e.g. \x00FML3\x00) if present
+        suffix = ""
+        if "\x00" in orig_host:
+            suffix = orig_host[orig_host.index("\x00"):]
+        new_host_b = (target_host + suffix).encode("utf-8")
+        new_body = (
+            _encode_varint(0x00)
+            + _encode_varint(proto_ver)
+            + _encode_varint(len(new_host_b)) + new_host_b
+            + struct.pack("!H", int(target_port) & 0xFFFF)
+            + _encode_varint(next_state)
+        )
+        rewritten = _encode_varint(len(new_body)) + new_body
+        return rewritten + initial[pkt_end:]
+    except Exception:
+        return initial
+
+
 async def pipe(src: asyncio.StreamReader, dst: asyncio.StreamWriter) -> None:
     try:
         while True:
@@ -356,6 +415,13 @@ async def run_tunnel() -> None:
             print(f"[socks5-tunnel] Upstream connect failed: {exc}", flush=True)
             c_writer.close()
             return
+        try:
+            first_chunk = await asyncio.wait_for(c_reader.read(4096), timeout=10.0)
+            if first_chunk:
+                u_writer.write(rewrite_mc_handshake(first_chunk, target_host, target_port))
+                await u_writer.drain()
+        except Exception:
+            pass
         await asyncio.gather(pipe(c_reader, u_writer), pipe(u_reader, c_writer))
 
     server = await asyncio.start_server(handle_client, "127.0.0.1", local_port)
