@@ -516,6 +516,7 @@
           <button class="btn sm danger" onclick="stopOvernight2Bot()">Stop LAN</button>
         </div>
         <div id="ovLanMsg" style="margin-top:6px;font-size:11px;font-family:var(--mono);color:var(--muted);"></div>
+        <div id="ovTelemetry" style="margin-top:6px;font-size:10.5px;font-family:var(--mono);color:var(--text);background:rgba(0,0,0,0.22);border:1px solid var(--border);border-radius:6px;padding:6px 8px;display:none;"></div>
       </div>
       <div class="card">
         <div class="card-title"><span>Instances</span><span id="botCountLabel">0</span></div>
@@ -923,6 +924,7 @@ function dismissOverlay() {
 
 function renderBotsList() {
   document.getElementById('botCountLabel').textContent = `${bots.length} total`;
+  refreshOvernightTelemetry();
   const box = document.getElementById('botsList');
   box.innerHTML = '';
   for (const b of bots) {
@@ -1194,7 +1196,7 @@ async function startOvernight2Bot() {
   m.style.color = 'var(--muted)';
   m.textContent = 'Starting local 1.21.11 LAN world & launching MalikHu + biwi (~15-30s)...';
   try {
-    const res = await api('/api/overnight/start', { method: 'POST', body: JSON.stringify({ build_layers: 30, bot_xmx: '1536M' }) });
+    const res = await api('/api/overnight/start', { method: 'POST', body: JSON.stringify({ build_layers: 30, bot_xmx: '4G' }) });
     if (res.ok) {
       m.style.color = 'var(--green)';
       m.textContent = `LIVE! Building ${res.schematic} (30 layers) with MalikHu + biwi.`;
@@ -1210,6 +1212,31 @@ async function startOvernight2Bot() {
     m.textContent = e.message || 'Error starting overnight build.';
   }
 }
+async function refreshOvernightTelemetry() {
+  try {
+    const res = await api('/api/overnight/status');
+    const badge = document.getElementById('ovLanBadge');
+    const box = document.getElementById('ovTelemetry');
+    if (!res || !res.ok || !badge || !box) return;
+    badge.textContent = res.lan_running ? `LAN LIVE :${res.port}` : `127.0.0.1:${res.port}`;
+    badge.style.color = res.lan_running ? '#6ee7b7' : 'var(--muted)';
+    const t = res.telemetry || {};
+    const fmt = (label, e) => {
+      if (!e) return '';
+      if (e.layerY === undefined) return `${label}: ${e.mc_running ? 'booting...' : 'stopped'}`;
+      const lk = e.link ? 'LINK OK' : 'NO LINK';
+      return `${label}: L${e.relY} (Y=${e.layerY}) | built=${e.built} | acts=${e.acts} | ${e.state} | ${lk}`;
+    };
+    const lines = [fmt('HOST', t.host), fmt('WORK', t.worker)].filter(Boolean);
+    if (res.lan_running || (t.host && t.host.layerY !== undefined)) {
+      box.style.display = 'block';
+      box.textContent = lines.join('\n');
+      box.style.whiteSpace = 'pre-line';
+    } else {
+      box.style.display = 'none';
+    }
+  } catch (_) {}
+}
 async function stopOvernight2Bot() {
   const m = document.getElementById('ovLanMsg');
   m.style.color = 'var(--muted)';
@@ -1218,6 +1245,7 @@ async function stopOvernight2Bot() {
   m.style.color = 'var(--muted)';
   m.textContent = 'Local LAN world stopped.';
   await refreshBots(false);
+  await refreshOvernightTelemetry();
 }
 async function deleteBot(id) {
   if (!confirm(`Delete bot "${id}"?`)) return;

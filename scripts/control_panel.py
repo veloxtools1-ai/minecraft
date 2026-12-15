@@ -1092,7 +1092,12 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         # --- OVERNIGHT 2-BOT LOCAL LAN WORLD ---
         if path == "/api/overnight/status" and method == "GET":
-            await send_json(writer, {"ok": True, "lan_running": MANAGER.lan_server.is_running(), "port": MANAGER.lan_server.port})
+            await send_json(writer, {
+                "ok": True,
+                "lan_running": MANAGER.lan_server.is_running(),
+                "port": MANAGER.lan_server.port,
+                "telemetry": MANAGER.get_overnight_telemetry(),
+            })
             return
 
         if path == "/api/overnight/start" and method == "POST":
@@ -1101,7 +1106,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 res = await MANAGER.start_overnight_2bot(
                     schematic=str(data.get("schematic") or ""),
                     build_layers=int(data.get("build_layers") or 30),
-                    bot_xmx=str(data.get("bot_xmx") or "1536M"),
+                    bot_xmx=str(data.get("bot_xmx") or "4G"),
                 )
                 await send_json(writer, res)
             except Exception as exc:

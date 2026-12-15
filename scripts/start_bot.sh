@@ -26,6 +26,8 @@ mkdir -p "${STORAGE_ROOT}/mods" "${STORAGE_ROOT}/schematics" "${STORAGE_ROOT}/bo
 if [ -d "/app/defaults/mods" ]; then
   cp -rn /app/defaults/mods/. "${STORAGE_ROOT}/mods/" 2>/dev/null || true
   cp -f /app/defaults/mods/corz-client-*.jar "${STORAGE_ROOT}/mods/" 2>/dev/null || true
+  cp -f /app/defaults/mods/sodium-fabric-*.jar "${STORAGE_ROOT}/mods/" 2>/dev/null || true
+  cp -f /app/defaults/mods/lithium-fabric-*.jar "${STORAGE_ROOT}/mods/" 2>/dev/null || true
 fi
 if [ -d "/app/defaults/schematics" ]; then
   cp -rn /app/defaults/schematics/. "${STORAGE_ROOT}/schematics/" 2>/dev/null || true

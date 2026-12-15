@@ -259,6 +259,37 @@ class BotRuntime:
             with open(opts_dst, "w", encoding="utf-8") as f:
                 f.write(txt)
 
+        # Seed llvmpipe-tuned Sodium config (disables persistent mapping for smooth CPU OpenGL)
+        sodium_cfg_path = os.path.join(self.game_dir, "config", "sodium-options.json")
+        if not os.path.isfile(sodium_cfg_path):
+            sodium_cfg = {
+                "quality": {
+                    "weather_quality": "FAST",
+                    "leaves_quality": "FAST",
+                    "enable_vignette": False,
+                },
+                "advanced": {
+                    "enable_memory_tracing": False,
+                    "use_advanced_staging_buffers": False,
+                    "cpu_render_ahead_limit": 2,
+                },
+                "performance": {
+                    "chunk_builder_threads": 2,
+                    "always_defer_chunk_updates_v2": True,
+                    "animate_only_visible_textures": True,
+                    "use_entity_culling": True,
+                    "use_fog_occlusion": True,
+                    "use_block_face_culling": True,
+                    "use_no_error_g_l_context": True,
+                },
+                "notifications": {
+                    "has_cleared_donation_button": True,
+                    "has_seen_donation_prompt": True,
+                },
+            }
+            with open(sodium_cfg_path, "w", encoding="utf-8") as f:
+                json.dump(sodium_cfg, f, indent=2)
+
         self.write_proxy_file()
 
     def write_proxy_file(self) -> None:
@@ -344,7 +375,8 @@ class BotRuntime:
         env["GALLIUM_DRIVER"] = "llvmpipe"
         env.pop("MESA_GL_VERSION_OVERRIDE", None)
         env.pop("MESA_GLSL_VERSION_OVERRIDE", None)
-        default_lp = str(max(2, min(4, os.cpu_count() or 2)))
+        cpu_cnt = os.cpu_count() or 2
+        default_lp = str(min(6, max(2, cpu_cnt // 3 if cpu_cnt >= 6 else min(4, cpu_cnt))))
         env["LP_NUM_THREADS"] = str(self.cfg.get("lp_threads") or os.environ.get("LP_NUM_THREADS", default_lp))
         env["ALSOFT_DRIVERS"] = "null"
 
@@ -485,9 +517,12 @@ class BotRuntime:
                 self.session_status = {"state": "cracked", "checked_at": int(time.time())}
             role = str(self.cfg.get("role") or "").strip()
 
+            srv_host_lc = str(self.cfg.get("server_host") or "").strip().lower()
+            is_local_target = srv_host_lc in ("127.0.0.1", "localhost", "::1", "0.0.0.0") or srv_host_lc.startswith("127.")
+            xms_val = "1G" if (str(xmx).upper().endswith("G") and int(re.sub(r"[^0-9]", "", str(xmx)) or "1") >= 2) else "512M"
             jvm_args = [
                 "java",
-                "-Xms512M",
+                f"-Xms{xms_val}",
                 f"-Xmx{xmx}",
                 "-XX:+UseG1GC",
                 "-XX:MaxGCPauseMillis=25",
@@ -495,6 +530,7 @@ class BotRuntime:
                 f"-Dorg.lwjgl.librarypath={meta['natives_dir']}",
                 "-Dminecraft.launcher.brand=corz-render",
                 "-Dminecraft.launcher.version=2.0.1",
+                "-Dcorz.localWorld=true" if is_local_target else "-Dcorz.remoteTunnel=true",
             ]
             if role and (self.cfg.get("overnight_enabled") or os.environ.get("ENABLE_OVERNIGHT_HARNESS", "false").lower() == "true"):
                 jvm_args.extend([
@@ -620,7 +656,7 @@ class LocalLanServer:
     def is_running(self) -> bool:
         return bool(self.proc and self.proc.poll() is None)
 
-    async def start(self, op_names: list[str], xmx: str = "768M") -> dict[str, Any]:
+    async def start(self, op_names: list[str], xmx: str = "4G") -> dict[str, Any]:
         jar = os.path.join(MC_BASE_DIR, "server.jar")
         if not os.path.isfile(jar):
             raise FileNotFoundError(f"Vanilla server.jar not found at {jar}. Rebuild Docker image to fetch it.")
@@ -635,8 +671,8 @@ class LocalLanServer:
             "gamemode=survival\n"
             "difficulty=peaceful\n"
             "spawn-protection=0\n"
-            "view-distance=4\n"
-            "simulation-distance=4\n"
+            "view-distance=12\n"
+            "simulation-distance=12\n"
             "allow-flight=true\n"
             "enable-command-block=true\n"
             "max-players=10\n"
@@ -655,8 +691,9 @@ class LocalLanServer:
 
         if not self.is_running():
             log_f = open(self.log_path, "ab", buffering=0)
+            srv_xms = "2G" if str(xmx).upper().endswith("G") else "512M"
             self.proc = subprocess.Popen(
-                ["java", "-Xms256M", f"-Xmx{xmx}", "-XX:+UseG1GC", "-jar", jar, "nogui"],
+                ["java", f"-Xms{srv_xms}", f"-Xmx{xmx}", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=25", "-jar", jar, "nogui"],
                 cwd=self.world_dir,
                 stdin=subprocess.PIPE,
                 stdout=log_f,
@@ -683,7 +720,7 @@ class LocalLanServer:
                     except Exception:
                         pass
                 try:
-                    self.proc.stdin.write(b"gamerule doDaylightCycle false\ntime set noon\ngamerule doWeatherCycle false\n")
+                    self.proc.stdin.write(b"gamerule doDaylightCycle false\ntime set noon\ngamerule doWeatherCycle false\nforceload add -16 -112 112 16\n")
                     self.proc.stdin.flush()
                 except Exception:
                     pass
@@ -975,14 +1012,58 @@ class BotManager:
                 return fn
         return "McDs_64_Module_Farm_CLEAN_42552_NoDecor.litematic"
 
-    async def start_overnight_2bot(self, schematic: str = "", build_layers: int = 30, bot_xmx: str = "1536M") -> dict[str, Any]:
+    def get_overnight_telemetry(self) -> dict[str, Any]:
+        pat = re.compile(
+            r"\[OVERNIGHT_(HOST|WORKER)\]\s+t=(\d+)\s+layerY=(-?\d+)\s+\(relY=(-?\d+)\)\s+"
+            r"built=(\d+)\s+acts=(\d+)\s+state=(\S+)\s+target=\(([^)]*)\)\s+"
+            r"pos=\(([^)]*)\)\s+hp=([0-9.]+)\s+link=(true|false)"
+        )
+        out: dict[str, Any] = {}
+        for bid, key in (("malikhu", "host"), ("biwi", "worker")):
+            bot = self.bots.get(bid)
+            if not bot:
+                continue
+            log_path = os.path.join(bot.game_dir, "logs", "stdout.log")
+            entry: dict[str, Any] = {
+                "bot_id": bid,
+                "running": bot.running,
+                "mc_running": bool(bot.mc_proc and bot.mc_proc.poll() is None),
+            }
+            if os.path.isfile(log_path):
+                try:
+                    st = os.stat(log_path)
+                    entry["log_age_s"] = max(0, int(time.time() - st.st_mtime))
+                    with open(log_path, "rb") as f:
+                        f.seek(max(0, st.st_size - 65536))
+                        tail = f.read().decode("utf-8", errors="replace")
+                    matches = list(pat.finditer(tail))
+                    if matches:
+                        m = matches[-1]
+                        entry.update({
+                            "ticks": int(m.group(2)),
+                            "layerY": int(m.group(3)),
+                            "relY": int(m.group(4)),
+                            "built": int(m.group(5)),
+                            "acts": int(m.group(6)),
+                            "state": m.group(7),
+                            "target": m.group(8),
+                            "pos": m.group(9),
+                            "hp": float(m.group(10)),
+                            "link": m.group(11) == "true",
+                        })
+                except Exception:
+                    pass
+            out[key] = entry
+        return out
+
+    async def start_overnight_2bot(self, schematic: str = "", build_layers: int = 30, bot_xmx: str = "4G") -> dict[str, Any]:
         schem = self._pick_default_schematic(schematic)
         # 1. Stop any running online bots first to free RAM
         for b in list(self.bots.values()):
             if b.running:
                 await b.stop()
-        # 2. Start embedded local 1.21.11 LAN superflat world on 127.0.0.1:25599
-        srv = await self.lan_server.start(["MalikHu", "biwi"], xmx="768M")
+        # 2. Start embedded local 1.21.11 LAN superflat world on 127.0.0.1:25599 (PC-class 4G heap, RD 12, forceloaded farm)
+        srv = await self.lan_server.start(["MalikHu", "biwi"], xmx="4G")
         # 3. Create or update MalikHu (Leader) and biwi (Worker) pointing at 127.0.0.1:25599
         specs = [
             ("malikhu", "MalikHu", "leader"),
@@ -994,8 +1075,8 @@ class BotManager:
                 "username": uname,
                 "uuid": offline_player_uuid(uname),
                 "access_token": "0",
-                "max_fps": 20,
-                "render_distance": 2,
+                "max_fps": 60,
+                "render_distance": 6,
                 "resolution": "640x360",
                 "server_host": "127.0.0.1",
                 "server_port": self.lan_server.port,
