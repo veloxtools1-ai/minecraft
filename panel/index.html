@@ -201,7 +201,7 @@
     font-size: 12px; color: var(--muted);
   }
   .stage-body { position: relative; flex: 1; min-height: 0; background: #000; }
-  #streamCanvas {
+  #streamImg, #streamCanvas {
     width: 100%; height: 100%; object-fit: contain; background: #000;
     display: block; user-select: none; -webkit-user-drag: none; cursor: crosshair;
   }
@@ -462,20 +462,21 @@
           <option value="1.5">1.5x</option>
           <option value="2.2">2.2x</option>
         </select>
-        <select id="streamFpsSelect" onchange="if(viewMode==='stream') reloadVnc()" title="Live Stream Target FPS" style="width:auto;padding:4px 6px;font-size:11px;">
-          <option value="30" selected>30 FPS</option>
-          <option value="25">25 FPS</option>
+        <select id="streamFpsSelect" onchange="if(viewMode!=='novnc') reloadVnc()" title="Live Stream Target FPS" style="width:auto;padding:4px 6px;font-size:11px;">
+          <option value="30">30 FPS</option>
+          <option value="25" selected>25 FPS</option>
           <option value="20">20 FPS</option>
           <option value="15">15 FPS</option>
         </select>
-        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Switch between High-FPS Live Stream and noVNC">30 FPS Stream</button>
+        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Cycle: Native MJPEG Stream -> WS Stream -> noVNC">MJPEG Live</button>
         <button class="btn sm" onclick="reloadVnc()">Reload</button>
         <button class="btn sm" id="btnToggleDock" onclick="toggleDock()">Full Screen</button>
         <button class="btn sm" onclick="toggleFullScreen()">Browser FS</button>
       </div>
     </div>
     <div class="stage-body">
-      <canvas id="streamCanvas" width="640" height="360"></canvas>
+      <img id="streamImg" alt="Live Bot Stream" />
+      <canvas id="streamCanvas" width="640" height="360" style="display:none;"></canvas>
       <iframe id="vncFrame" src="about:blank" style="display:none;" allowfullscreen></iframe>
       <div id="playCaptureLayer" tabindex="0"></div>
       <div id="playHudBanner">
@@ -1000,7 +1001,7 @@ function renderBotsList() {
   }
 }
 
-let viewMode = 'stream'; // 'stream' (Zero-Lag WS Video) or 'novnc'
+let viewMode = 'mjpeg'; // 'mjpeg' (Native HTTP MJPEG Push), 'ws' (WebSocket Canvas), or 'novnc'
 let videoWs = null;
 let videoFrames = 0;
 let videoFpsTimer = null;
@@ -1013,13 +1014,21 @@ function closeVideoWs() {
   if (videoFpsTimer) { clearInterval(videoFpsTimer); videoFpsTimer = null; }
 }
 
+function stopMjpegImg() {
+  const img = document.getElementById('streamImg');
+  if (img) {
+    img.src = '';
+    img.style.display = 'none';
+  }
+}
+
 function connectVideoWs(botId) {
   closeVideoWs();
   const canvas = document.getElementById('streamCanvas');
   const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const fpsSel = document.getElementById('streamFpsSelect');
-  const targetFps = fpsSel ? fpsSel.value : '30';
+  const targetFps = fpsSel ? fpsSel.value : '25';
   const ws = new WebSocket(`${proto}//${location.host}/ws/video/${encodeURIComponent(botId)}?fps=${encodeURIComponent(targetFps)}`);
   ws.binaryType = 'blob';
   videoWs = ws;
@@ -1049,9 +1058,9 @@ function connectVideoWs(botId) {
   }
 
   videoFpsTimer = setInterval(() => {
-    if (viewMode === 'stream') {
+    if (viewMode === 'ws') {
       const btn = document.getElementById('btnViewMode');
-      if (btn) btn.textContent = `Live ${videoFrames} FPS • ${lastKb}KB`;
+      if (btn) btn.textContent = `WS ${videoFrames} FPS • ${lastKb}KB`;
     }
     videoFrames = 0;
   }, 1000);
@@ -1059,7 +1068,6 @@ function connectVideoWs(botId) {
   ws.onmessage = (ev) => {
     if (!(ev.data instanceof Blob)) return;
     lastKb = Math.max(1, Math.round(ev.data.size / 1024));
-    // Immediately ACK so the 12-frame RTT pipeline stays saturated at 25-30 FPS
     if (ws.readyState === WebSocket.OPEN) {
       try { ws.send('a'); } catch (_) {}
     }
@@ -1067,17 +1075,14 @@ function connectVideoWs(botId) {
     drainLatestFrame();
   };
   ws.onclose = () => {
-    if (viewMode === 'stream' && activeBotId === botId && videoWs === ws) {
-      setTimeout(() => { if (viewMode === 'stream' && activeBotId === botId) connectVideoWs(botId); }, 1000);
+    if (viewMode === 'ws' && activeBotId === botId && videoWs === ws) {
+      setTimeout(() => { if (viewMode === 'ws' && activeBotId === botId) connectVideoWs(botId); }, 1000);
     }
   };
 }
 
 function toggleViewMode() {
-  viewMode = (viewMode === 'stream') ? 'novnc' : 'stream';
-  const btn = document.getElementById('btnViewMode');
-  btn.textContent = viewMode === 'stream' ? 'Live Stream' : 'noVNC';
-  btn.className = viewMode === 'stream' ? 'btn sm green' : 'btn sm';
+  viewMode = (viewMode === 'mjpeg') ? 'ws' : ((viewMode === 'ws') ? 'novnc' : 'mjpeg');
   reloadVnc();
 }
 
@@ -1085,40 +1090,64 @@ function reloadVnc() {
   const b = getActiveBot();
   const frame = document.getElementById('vncFrame');
   const canvas = document.getElementById('streamCanvas');
-  if (!b) { closeVideoWs(); frame.src = 'about:blank'; return; }
-  if (viewMode === 'stream') {
+  const img = document.getElementById('streamImg');
+  const btn = document.getElementById('btnViewMode');
+  const fpsSel = document.getElementById('streamFpsSelect');
+  const targetFps = fpsSel ? fpsSel.value : '25';
+  if (!b) { closeVideoWs(); stopMjpegImg(); frame.src = 'about:blank'; return; }
+  if (viewMode === 'mjpeg') {
+    closeVideoWs();
+    frame.style.display = 'none';
+    frame.src = 'about:blank';
+    canvas.style.display = 'none';
+    if (img) {
+      img.style.display = 'block';
+      img.src = `/api/stream/${encodeURIComponent(b.id)}?fps=${encodeURIComponent(targetFps)}&t=${Date.now()}`;
+    }
+    if (btn) { btn.textContent = `MJPEG ${targetFps} FPS`; btn.className = 'btn sm green'; }
+  } else if (viewMode === 'ws') {
+    stopMjpegImg();
     frame.style.display = 'none';
     frame.src = 'about:blank';
     canvas.style.display = 'block';
+    if (btn) { btn.textContent = 'WS Live...'; btn.className = 'btn sm green'; }
     connectVideoWs(b.id);
   } else {
     closeVideoWs();
+    stopMjpegImg();
     canvas.style.display = 'none';
     frame.style.display = 'block';
+    if (btn) { btn.textContent = 'noVNC'; btn.className = 'btn sm'; }
     frame.src = `/novnc/${encodeURIComponent(b.id)}/vnc.html?autoconnect=true&resize=scale&quality=4&compression=6&path=novnc/${encodeURIComponent(b.id)}/websockify&t=${Date.now()}`;
   }
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  const canvas = document.getElementById('streamCanvas');
-  if (!canvas) return;
-  const sendStreamClick = (e, btnName) => {
-    const b = getActiveBot();
-    if (!b || !canvas.width || !canvas.height) return;
-    const rect = canvas.getBoundingClientRect();
-    const scale = Math.min(rect.width / canvas.width, rect.height / canvas.height);
-    const drawnW = canvas.width * scale;
-    const drawnH = canvas.height * scale;
-    const offX = (rect.width - drawnW) / 2;
-    const offY = (rect.height - drawnH) / 2;
-    const x = Math.round((e.clientX - rect.left - offX) / scale);
-    const y = Math.round((e.clientY - rect.top - offY) / scale);
-    if (x >= 0 && y >= 0 && x < canvas.width && y < canvas.height) {
-      moveAct({ action: 'click_at', x, y, button: btnName });
-    }
+  const bindStreamClicks = (el, getDims) => {
+    if (!el) return;
+    const sendStreamClick = (e, btnName) => {
+      const b = getActiveBot();
+      const [dw, dh] = getDims();
+      if (!b || !dw || !dh) return;
+      const rect = el.getBoundingClientRect();
+      const scale = Math.min(rect.width / dw, rect.height / dh);
+      const drawnW = dw * scale;
+      const drawnH = dh * scale;
+      const offX = (rect.width - drawnW) / 2;
+      const offY = (rect.height - drawnH) / 2;
+      const x = Math.round((e.clientX - rect.left - offX) / scale);
+      const y = Math.round((e.clientY - rect.top - offY) / scale);
+      if (x >= 0 && y >= 0 && x < dw && y < dh) {
+        moveAct({ action: 'click_at', x, y, button: btnName });
+      }
+    };
+    el.addEventListener('click', (e) => sendStreamClick(e, 'left'));
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); sendStreamClick(e, 'right'); });
   };
-  canvas.addEventListener('click', (e) => sendStreamClick(e, 'left'));
-  canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); sendStreamClick(e, 'right'); });
+  const canvas = document.getElementById('streamCanvas');
+  const img = document.getElementById('streamImg');
+  bindStreamClicks(canvas, () => [canvas.width, canvas.height]);
+  bindStreamClicks(img, () => [img.naturalWidth || 640, img.naturalHeight || 360]);
 });
 
 function toggleFullScreen() {

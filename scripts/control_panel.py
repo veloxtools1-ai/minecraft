@@ -500,7 +500,8 @@ async def _ws_send_binary(writer: asyncio.StreamWriter, payload: bytes, drain: b
         await writer.drain()
 
 
-DEFAULT_STREAM_FPS = max(5, min(30, int(os.environ.get("STREAM_FPS", "30") or "30")))
+DEFAULT_STREAM_FPS = max(5, min(30, int(os.environ.get("STREAM_FPS", "25") or "25")))
+DEFAULT_STREAM_JPEG_Q = max(4, min(24, int(os.environ.get("STREAM_JPEG_Q", "14") or "14")))
 
 
 class BotFrameGrabber:
@@ -547,31 +548,35 @@ class BotFrameGrabber:
         import shutil
         if not shutil.which("ffmpeg"):
             return
-        jpeg_q = "11" if w >= 1000 else "9"
+        jpeg_q = str(min(20, DEFAULT_STREAM_JPEG_Q + 2)) if w >= 1000 else str(DEFAULT_STREAM_JPEG_Q)
+        err_log_path = f"/tmp/ffmpeg_{self.bot.bot_id}.log"
         while self.viewers > 0:
             proc = None
+            err_fp = None
             try:
+                try:
+                    err_fp = open(err_log_path, "ab")
+                except Exception:
+                    err_fp = None
                 proc = await asyncio.create_subprocess_exec(
-                    "ffmpeg", "-loglevel", "error",
+                    "ffmpeg", "-loglevel", "warning",
                     "-fflags", "nobuffer", "-flags", "low_delay",
-                    "-probesize", "32", "-analyzeduration", "0",
                     "-f", "x11grab", "-draw_mouse", "1",
                     "-framerate", str(fps), "-video_size", f"{w}x{h}",
                     "-i", self.bot.display,
-                    "-pix_fmt", "yuvj420p",
                     "-c:v", "mjpeg", "-q:v", jpeg_q, "-threads", "2",
                     "-flush_packets", "1", "-f", "mjpeg", "-",
                     stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL,
+                    stderr=err_fp if err_fp is not None else asyncio.subprocess.DEVNULL,
                 )
                 assert proc.stdout is not None
                 buf = bytearray()
                 while self.viewers > 0:
-                    chunk = await proc.stdout.read(16384)
+                    chunk = await proc.stdout.read(65536)
                     if not chunk:
                         break
                     buf.extend(chunk)
-                    # Extract latest complete JPEG in buffer cleanly (with -flush_packets 1 each read is 1 fresh frame)
+                    # Extract latest complete JPEG in buffer cleanly (drops intermediate backlog frames automatically)
                     last_end = buf.rfind(b"\xff\xd9")
                     if last_end != -1:
                         start = buf.rfind(b"\xff\xd8", 0, last_end)
@@ -598,6 +603,11 @@ class BotFrameGrabber:
                             proc.kill()
                         except Exception:
                             pass
+                if err_fp is not None:
+                    try:
+                        err_fp.close()
+                    except Exception:
+                        pass
             if self.viewers > 0:
                 await asyncio.sleep(0.25)
 
@@ -652,9 +662,8 @@ async def handle_ws_video(
     grabber = get_frame_grabber(bot)
     grabber.add_viewer(viewer_id, req_fps)
 
-    # 12-frame RTT credit window sustains full 30 FPS even across 350ms international RTT
-    # while bounding latency and preventing TCP bufferbloat!
-    max_credits = 12
+    # 8-frame RTT credit window with clean backpressure drain sustains 20-30 FPS without tripping proxy buffer drops
+    max_credits = 8
     credits = asyncio.Semaphore(max_credits)
     in_flight = 0
     closed = asyncio.Event()
@@ -716,7 +725,7 @@ async def handle_ws_video(
             jpg = grabber.latest_jpeg
             last_sent_seq = grabber.seq
             last_send_ts = time.monotonic()
-            await _ws_send_binary(writer, jpg, drain=False)
+            await _ws_send_binary(writer, jpg, drain=True)
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     except Exception:
@@ -893,73 +902,71 @@ async def handle_mjpeg_stream(
     query: dict[str, list[str]],
     writer: asyncio.StreamWriter,
 ) -> None:
-    """Push-stream Xvfb display as HTTP MJPEG via ffmpeg x11grab (zero VNC RTT cap)."""
+    """Push-stream Xvfb display as HTTP MJPEG from the shared BotFrameGrabber (native browser C++ decode, zero VNC/JS RTT cap)."""
     import shutil
     if not shutil.which("ffmpeg"):
         await send_http_response(writer, 503, "Service Unavailable", b"ffmpeg not installed", "text/plain")
         return
-    fps = max(5, min(30, int((query.get("fps") or [str(DEFAULT_STREAM_FPS)])[0])))
-    q = max(4, min(18, int((query.get("q") or ["9"])[0])))
-    w, h = bm.parse_resolution(bot.cfg.get("resolution"))
+    try:
+        fps = max(5, min(30, int((query.get("fps") or [str(DEFAULT_STREAM_FPS)])[0])))
+    except Exception:
+        fps = DEFAULT_STREAM_FPS
+    min_frame_interval = 1.0 / float(fps)
     try:
         sock = writer.get_extra_info("socket")
         if sock is not None:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     except Exception:
         pass
-    proc = await asyncio.create_subprocess_exec(
-        "ffmpeg",
-        "-loglevel", "error",
-        "-fflags", "nobuffer",
-        "-flags", "low_delay",
-        "-probesize", "32",
-        "-analyzeduration", "0",
-        "-f", "x11grab",
-        "-draw_mouse", "1",
-        "-framerate", str(fps),
-        "-video_size", f"{w}x{h}",
-        "-i", bot.display,
-        "-pix_fmt", "yuvj420p",
-        "-c:v", "mjpeg",
-        "-q:v", str(q),
-        "-threads", "2",
-        "-flush_packets", "1",
-        "-f", "mpjpeg",
-        "-boundary_tag", "frame",
-        "-",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
+
+    viewer_id = id(writer)
+    grabber = get_frame_grabber(bot)
+    grabber.add_viewer(viewer_id, fps)
+
     hdrs = (
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
-        "Cache-Control: no-store, no-cache, must-revalidate\r\n"
+        "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
         "Pragma: no-cache\r\n"
+        "X-Accel-Buffering: no\r\n"
         "Connection: close\r\n\r\n"
     ).encode("utf-8")
+    last_sent_seq = -1
+    last_send_ts = 0.0
     try:
         writer.write(hdrs)
         await writer.drain()
-        assert proc.stdout is not None
         while True:
-            chunk = await proc.stdout.read(32768)
-            if not chunk:
-                break
-            writer.write(chunk)
+            while grabber.seq == last_sent_seq or not grabber.latest_jpeg:
+                ev = grabber.event
+                try:
+                    await asyncio.wait_for(ev.wait(), timeout=0.5)
+                except asyncio.TimeoutError:
+                    if grabber.latest_jpeg and last_sent_seq == -1:
+                        break
+            now_ts = time.monotonic()
+            if last_send_ts > 0.0 and (now_ts - last_send_ts) < (min_frame_interval * 0.85):
+                wait_s = (min_frame_interval * 0.85) - (now_ts - last_send_ts)
+                if wait_s > 0.002:
+                    await asyncio.sleep(wait_s)
+            jpg = grabber.latest_jpeg
+            if not jpg:
+                continue
+            last_sent_seq = grabber.seq
+            last_send_ts = time.monotonic()
+            part_hdr = (
+                f"--frame\r\n"
+                f"Content-Type: image/jpeg\r\n"
+                f"Content-Length: {len(jpg)}\r\n\r\n"
+            ).encode("ascii")
+            writer.write(part_hdr + jpg + b"\r\n")
             await writer.drain()
     except (ConnectionResetError, BrokenPipeError, asyncio.CancelledError):
         pass
     except Exception:
         pass
     finally:
-        try:
-            proc.terminate()
-            await asyncio.wait_for(proc.wait(), timeout=2.0)
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+        grabber.remove_viewer(viewer_id)
         try:
             writer.close()
         except Exception:

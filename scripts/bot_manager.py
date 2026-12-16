@@ -785,10 +785,11 @@ class BotManager:
                     cfg = {k: v for k, v in item.items() if k not in ("id", "slot")}
                     if "resolution" not in cfg:
                         cfg["resolution"] = "640x360"
-                    if not cfg.get("fps_upgraded_60"):
-                        if int(cfg.get("max_fps") or 0) <= 20:
-                            cfg["max_fps"] = int(os.environ.get("MC_MAX_FPS", "60"))
+                    if not cfg.get("fps_upgraded_60_v2"):
+                        if int(cfg.get("max_fps") or 0) <= 25:
+                            cfg["max_fps"] = max(60, int(os.environ.get("MC_MAX_FPS", "60") or "60"))
                         cfg["fps_upgraded_60"] = True
+                        cfg["fps_upgraded_60_v2"] = True
                         migrated = True
                     self.bots[bid] = BotRuntime(bid, slot, cfg)
                 if self.bots:
@@ -828,10 +829,11 @@ class BotManager:
             "proxy_user": pu,
             "proxy_pass": pw,
             "jvm_xmx": os.environ.get("JVM_XMX", "3G"),
-            "max_fps": int(os.environ.get("MC_MAX_FPS", "60")),
+            "max_fps": max(60, int(os.environ.get("MC_MAX_FPS", "60") or "60")),
             "render_distance": int(os.environ.get("MC_RENDER_DISTANCE", "3")),
             "resolution": "640x360",
             "fps_upgraded_60": True,
+            "fps_upgraded_60_v2": True,
             "role": os.environ.get("CORZ_ROLE", "leader"),
             "auto_start": True,
         }
@@ -895,10 +897,11 @@ class BotManager:
             "username": username,
             "uuid": raw_uuid,
             "access_token": raw_tok,
-            "max_fps": int(data.get("max_fps") or os.environ.get("MC_MAX_FPS", "60")),
+            "max_fps": int(data.get("max_fps") or max(60, int(os.environ.get("MC_MAX_FPS", "60") or "60"))),
             "render_distance": int(data.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "3")),
             "resolution": "{}x{}".format(*parse_resolution(data.get("resolution"))),
             "fps_upgraded_60": True,
+            "fps_upgraded_60_v2": True,
             "server_host": str(data.get("server_host") or os.environ.get("SERVER_HOST", "donutsmp.net")).strip(),
             "server_port": int(data.get("server_port") or os.environ.get("SERVER_PORT", "25565")),
             "auto_connect": bool(data.get("auto_connect", True)),
