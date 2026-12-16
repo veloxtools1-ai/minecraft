@@ -29,13 +29,15 @@ services:
         sync: false
       # --- Performance Defaults ---
       - key: JVM_XMX
-        value: 3G
+        value: 4G
       - key: LP_NUM_THREADS
-        value: "3"
+        value: auto
       - key: MC_MAX_FPS
-        value: "20"
+        value: "60"
       - key: MC_RENDER_DISTANCE
-        value: "6"
+        value: "4"
+      - key: STREAM_FPS
+        value: "30"
       # --- Command Panel Auth ---
       - key: ENABLE_NOVNC
         value: "true"

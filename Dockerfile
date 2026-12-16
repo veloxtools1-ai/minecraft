@@ -4,7 +4,9 @@ FROM eclipse-temurin:25-jdk-noble
 ENV DEBIAN_FRONTEND=noninteractive \
     LIBGL_ALWAYS_SOFTWARE=1 \
     GALLIUM_DRIVER=llvmpipe \
-    LP_NUM_THREADS=2 \
+    LP_NUM_THREADS=auto \
+    MC_MAX_FPS=60 \
+    STREAM_FPS=30 \
     ALSOFT_DRIVERS=null \
     MC_DIR=/app/minecraft \
     PANEL_DIR=/app/panel \

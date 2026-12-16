@@ -34,12 +34,13 @@ damageTiltStrength:0.0
 highContrast:false
 narratorHotkey:false
 gamma:1.0
-renderDistance:2
-simulationDistance:2
+renderDistance:3
+simulationDistance:3
 entityDistanceScaling:0.5
 guiScale:1
 particles:2
-maxFps:20
+maxFps:60
+inactivityFpsLimit:"minimized"
 graphicsMode:0
 ao:false
 prioritizeChunkUpdates:0

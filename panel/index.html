@@ -462,7 +462,13 @@
           <option value="1.5">1.5x</option>
           <option value="2.2">2.2x</option>
         </select>
-        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Switch between 15 FPS Live Stream and noVNC">15 FPS Stream</button>
+        <select id="streamFpsSelect" onchange="if(viewMode==='stream') reloadVnc()" title="Live Stream Target FPS" style="width:auto;padding:4px 6px;font-size:11px;">
+          <option value="30" selected>30 FPS</option>
+          <option value="25">25 FPS</option>
+          <option value="20">20 FPS</option>
+          <option value="15">15 FPS</option>
+        </select>
+        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Switch between High-FPS Live Stream and noVNC">30 FPS Stream</button>
         <button class="btn sm" onclick="reloadVnc()">Reload</button>
         <button class="btn sm" id="btnToggleDock" onclick="toggleDock()">Full Screen</button>
         <button class="btn sm" onclick="toggleFullScreen()">Browser FS</button>
@@ -618,12 +624,12 @@
             </select>
           </div>
           <div class="field">
-            <label>Display / RD</label>
+            <label>Display / FPS / RD</label>
             <select id="bfPerf">
-              <option value="20,2,640x360" selected>640×360 • RD 2 (Fast)</option>
-              <option value="20,3,640x360">640×360 • RD 3</option>
-              <option value="20,3,854x480">854×480 • RD 3</option>
-              <option value="20,4,1280x720">1280×720 • RD 4 (HD)</option>
+              <option value="60,3,640x360" selected>60 FPS • 640×360 • RD 3 (Fast)</option>
+              <option value="60,4,854x480">60 FPS • 854×480 • RD 4 (Balanced)</option>
+              <option value="60,4,1280x720">60 FPS • 1280×720 • RD 4 (HD)</option>
+              <option value="30,2,640x360">30 FPS • 640×360 • RD 2 (Low CPU)</option>
             </select>
           </div>
         </div>
@@ -1010,13 +1016,37 @@ function closeVideoWs() {
 function connectVideoWs(botId) {
   closeVideoWs();
   const canvas = document.getElementById('streamCanvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const ws = new WebSocket(`${proto}//${location.host}/ws/video/${encodeURIComponent(botId)}`);
+  const fpsSel = document.getElementById('streamFpsSelect');
+  const targetFps = fpsSel ? fpsSel.value : '30';
+  const ws = new WebSocket(`${proto}//${location.host}/ws/video/${encodeURIComponent(botId)}?fps=${encodeURIComponent(targetFps)}`);
   ws.binaryType = 'blob';
   videoWs = ws;
   videoFrames = 0;
   let lastKb = 0;
+  let pendingBlob = null;
+  let decoding = false;
+
+  async function drainLatestFrame() {
+    if (decoding || !pendingBlob) return;
+    decoding = true;
+    while (pendingBlob) {
+      const blob = pendingBlob;
+      pendingBlob = null;
+      try {
+        const bmp = await createImageBitmap(blob);
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+        }
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+        videoFrames++;
+      } catch (_) {}
+    }
+    decoding = false;
+  }
 
   videoFpsTimer = setInterval(() => {
     if (viewMode === 'stream') {
@@ -1026,27 +1056,19 @@ function connectVideoWs(botId) {
     videoFrames = 0;
   }, 1000);
 
-  ws.onmessage = async (ev) => {
+  ws.onmessage = (ev) => {
     if (!(ev.data instanceof Blob)) return;
     lastKb = Math.max(1, Math.round(ev.data.size / 1024));
-    // Immediately ACK so next latest frame is already on the wire (max 2 in flight = 0 backlog)
+    // Immediately ACK so the 12-frame RTT pipeline stays saturated at 25-30 FPS
     if (ws.readyState === WebSocket.OPEN) {
       try { ws.send('a'); } catch (_) {}
     }
-    try {
-      const bmp = await createImageBitmap(ev.data);
-      if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-        canvas.width = bmp.width;
-        canvas.height = bmp.height;
-      }
-      ctx.drawImage(bmp, 0, 0);
-      bmp.close();
-      videoFrames++;
-    } catch (_) {}
+    pendingBlob = ev.data;
+    drainLatestFrame();
   };
   ws.onclose = () => {
     if (viewMode === 'stream' && activeBotId === botId && videoWs === ws) {
-      setTimeout(() => { if (viewMode === 'stream' && activeBotId === botId) connectVideoWs(botId); }, 1200);
+      setTimeout(() => { if (viewMode === 'stream' && activeBotId === botId) connectVideoWs(botId); }, 1000);
     }
   };
 }
@@ -1152,7 +1174,18 @@ function editBot(id) {
   document.getElementById('bfProxy').value = '';
   document.getElementById('bfRole').value = b.role || '';
   document.getElementById('bfSupplyMode').value = b.supply_mode || 'auto';
-  document.getElementById('bfXmx').value = b.jvm_xmx || '2G';
+  document.getElementById('bfXmx').value = b.jvm_xmx || '3G';
+  const perfSel = document.getElementById('bfPerf');
+  if (perfSel) {
+    const perfVal = `${b.max_fps || 60},${b.render_distance || 3},${b.resolution || '640x360'}`;
+    if (![...perfSel.options].some(o => o.value === perfVal)) {
+      const opt = document.createElement('option');
+      opt.value = perfVal;
+      opt.textContent = `${b.max_fps || 60} FPS • ${b.resolution || '640x360'} • RD ${b.render_distance || 3}`;
+      perfSel.appendChild(opt);
+    }
+    perfSel.value = perfVal;
+  }
   document.getElementById('bfTokenStatus').textContent = b.session_status?.state === 'invalid' ? ('Current token invalid: ' + (b.session_status.error || 'HTTP 401')) : '';
   document.getElementById('bfTokenStatus').style.color = 'var(--red)';
   toggleAccFields();

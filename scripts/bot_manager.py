@@ -249,8 +249,8 @@ class BotRuntime:
         if os.path.isfile(opts_dst):
             txt = open(opts_dst, "r", encoding="utf-8", errors="replace").read()
             w, h = parse_resolution(self.cfg.get("resolution"))
-            max_fps = str(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "20"))
-            rd = str(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "2"))
+            max_fps = str(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "60"))
+            rd = str(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "3"))
             gui_scale = "1" if w <= 720 else "2"
             txt = re.sub(r"^maxFps:.*$", f"maxFps:{max_fps}", txt, flags=re.M)
             txt = re.sub(r"^renderDistance:.*$", f"renderDistance:{rd}", txt, flags=re.M)
@@ -260,6 +260,10 @@ class BotRuntime:
             txt = re.sub(r"^guiScale:.*$", f"guiScale:{gui_scale}", txt, flags=re.M)
             txt = re.sub(r"^syncChunkWrites:.*$", "syncChunkWrites:false", txt, flags=re.M)
             txt = re.sub(r"^pauseOnLostFocus:.*$", "pauseOnLostFocus:false", txt, flags=re.M)
+            if re.search(r"^inactivityFpsLimit:", txt, flags=re.M):
+                txt = re.sub(r"^inactivityFpsLimit:.*$", 'inactivityFpsLimit:"minimized"', txt, flags=re.M)
+            else:
+                txt = txt.rstrip("\n") + '\ninactivityFpsLimit:"minimized"\n'
             with open(opts_dst, "w", encoding="utf-8") as f:
                 f.write(txt)
 
@@ -328,8 +332,8 @@ class BotRuntime:
             "has_access_token": bool(self.cfg.get("access_token") and self.cfg.get("access_token") != "0"),
             "account_mode": "msa" if (self.cfg.get("access_token") and self.cfg.get("access_token") != "0") else "cracked",
             "uuid": self.cfg.get("uuid", "00000000-0000-0000-0000-000000000000"),
-            "max_fps": int(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "20")),
-            "render_distance": int(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "2")),
+            "max_fps": int(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "60")),
+            "render_distance": int(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "3")),
             "resolution": "{}x{}".format(*parse_resolution(self.cfg.get("resolution"))),
             "proxy": st.safe_public_config(self.get_effective_proxy_cfg()),
             "last_ping": self.last_ping,
@@ -350,8 +354,9 @@ class BotRuntime:
         env.pop("MESA_GL_VERSION_OVERRIDE", None)
         env.pop("MESA_GLSL_VERSION_OVERRIDE", None)
         cpu_cnt = os.cpu_count() or 2
-        default_lp = str(min(6, max(2, cpu_cnt // 3 if cpu_cnt >= 6 else min(4, cpu_cnt))))
-        env["LP_NUM_THREADS"] = str(self.cfg.get("lp_threads") or os.environ.get("LP_NUM_THREADS", default_lp))
+        default_lp = str(min(8, max(3, cpu_cnt // 2 if cpu_cnt >= 6 else cpu_cnt)))
+        raw_lp = str(self.cfg.get("lp_threads") or os.environ.get("LP_NUM_THREADS") or "").strip().lower()
+        env["LP_NUM_THREADS"] = default_lp if (not raw_lp or raw_lp == "auto") else raw_lp
         env["ALSOFT_DRIVERS"] = "null"
 
         # 1. Xvfb + openbox (if available in container)
@@ -386,7 +391,7 @@ class BotRuntime:
                 [
                     "x11vnc", "-display", self.display, "-localhost",
                     "-rfbport", str(self.vnc_port), "-shared", "-forever", "-nopw",
-                    "-wait", "40", "-defer", "40", "-ncache", "0",
+                    "-nap", "-sb", "0", "-wait", "50", "-defer", "50", "-ncache", "0",
                     "-noxdamage", "-noxfixes", "-noxrecord",
                 ],
                 stdout=vnc_log, stderr=subprocess.STDOUT,
@@ -773,16 +778,22 @@ class BotManager:
         if os.path.isfile(path):
             try:
                 raw = json.load(open(path, "r", encoding="utf-8"))
+                migrated = False
                 for item in raw.get("bots", []):
                     bid = _sanitize_id(item.get("id") or item.get("username") or "bot-1")
                     slot = int(item.get("slot", self._next_free_slot()))
                     cfg = {k: v for k, v in item.items() if k not in ("id", "slot")}
                     if "resolution" not in cfg:
                         cfg["resolution"] = "640x360"
-                        if int(cfg.get("render_distance") or 6) >= 6:
-                            cfg["render_distance"] = 2
+                    if not cfg.get("fps_upgraded_60"):
+                        if int(cfg.get("max_fps") or 0) <= 20:
+                            cfg["max_fps"] = int(os.environ.get("MC_MAX_FPS", "60"))
+                        cfg["fps_upgraded_60"] = True
+                        migrated = True
                     self.bots[bid] = BotRuntime(bid, slot, cfg)
                 if self.bots:
+                    if migrated:
+                        self._save_bots_json()
                     return
             except Exception:
                 pass
@@ -816,7 +827,11 @@ class BotManager:
             "proxy_port": pp,
             "proxy_user": pu,
             "proxy_pass": pw,
-            "jvm_xmx": os.environ.get("JVM_XMX", "2G"),
+            "jvm_xmx": os.environ.get("JVM_XMX", "3G"),
+            "max_fps": int(os.environ.get("MC_MAX_FPS", "60")),
+            "render_distance": int(os.environ.get("MC_RENDER_DISTANCE", "3")),
+            "resolution": "640x360",
+            "fps_upgraded_60": True,
             "role": os.environ.get("CORZ_ROLE", "leader"),
             "auto_start": True,
         }
@@ -880,9 +895,10 @@ class BotManager:
             "username": username,
             "uuid": raw_uuid,
             "access_token": raw_tok,
-            "max_fps": int(data.get("max_fps") or os.environ.get("MC_MAX_FPS", "20")),
-            "render_distance": int(data.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "2")),
+            "max_fps": int(data.get("max_fps") or os.environ.get("MC_MAX_FPS", "60")),
+            "render_distance": int(data.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "3")),
             "resolution": "{}x{}".format(*parse_resolution(data.get("resolution"))),
+            "fps_upgraded_60": True,
             "server_host": str(data.get("server_host") or os.environ.get("SERVER_HOST", "donutsmp.net")).strip(),
             "server_port": int(data.get("server_port") or os.environ.get("SERVER_PORT", "25565")),
             "auto_connect": bool(data.get("auto_connect", True)),
