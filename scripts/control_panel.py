@@ -247,8 +247,35 @@ async def handle_move_action(bot: bm.BotRuntime, payload: dict[str, Any]) -> dic
     return {"ok": False, "error": f"Unknown move action: {action}"}
 
 
-def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 100) -> list[str]:
-    lines = max(1, min(400, lines))
+def _placement_log_dir(bot: bm.BotRuntime) -> str:
+    cfg_dir = os.path.join(bot.game_dir, "config", "corz-autobuilder")
+    return cfg_dir if os.path.isdir(cfg_dir) else os.path.join(bot.game_dir, "corz-autobuilder")
+
+
+def read_log_tail(
+    bot: bm.BotRuntime,
+    source: str = "all",
+    lines: int = 100,
+    file_name: str = "",
+    start: int = -1,
+    grep: str = "",
+) -> list[str]:
+    lines = max(1, min(4000, lines))
+    if source == "placement_list":
+        pdir = _placement_log_dir(bot)
+        if not os.path.isdir(pdir):
+            return []
+        entries = []
+        for fn in os.listdir(pdir):
+            fp = os.path.join(pdir, fn)
+            if os.path.isfile(fp) and fn.endswith(".log"):
+                st = os.stat(fp)
+                entries.append((st.st_mtime, fn, st.st_size))
+        entries.sort(key=lambda x: x[0], reverse=True)
+        return [
+            f"{fn} | bytes={sz} | mtime={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(mt))}"
+            for mt, fn, sz in entries[:lines]
+        ]
     if source == "all":
         latest_p = os.path.join(bot.game_dir, "logs", "latest.log")
         stdout_p = os.path.join(bot.game_dir, "logs", "stdout.log")
@@ -265,17 +292,41 @@ def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 100) -> 
     if source == "placement":
         cfg_p = os.path.join(bot.game_dir, "config", "corz-autobuilder", "placement-debug-latest.log")
         path = cfg_p if os.path.isfile(cfg_p) else os.path.join(bot.game_dir, "corz-autobuilder", "placement-debug-latest.log")
+    elif source == "first_revert":
+        cfg_p = os.path.join(bot.game_dir, "config", "corz-autobuilder", "placement-first-revert.log")
+        path = cfg_p if os.path.isfile(cfg_p) else os.path.join(bot.game_dir, "corz-autobuilder", "placement-first-revert.log")
+    elif source == "placement_prev":
+        pdir = _placement_log_dir(bot)
+        archives = []
+        if os.path.isdir(pdir):
+            for fn in os.listdir(pdir):
+                if fn.startswith("placement-debug-20") and fn.endswith(".log"):
+                    fp = os.path.join(pdir, fn)
+                    if os.path.isfile(fp):
+                        archives.append((os.path.getmtime(fp), fp))
+        archives.sort(key=lambda x: x[0], reverse=True)
+        path = archives[1][1] if len(archives) >= 2 else (archives[0][1] if archives else "")
+    elif source == "placement_file":
+        safe_name = (file_name or "").strip()
+        if not safe_name or os.path.basename(safe_name) != safe_name or not safe_name.endswith(".log") or ".." in safe_name or "/" in safe_name or "\\" in safe_name:
+            return []
+        path = os.path.join(_placement_log_dir(bot), safe_name)
     elif source == "stdout":
         path = os.path.join(bot.game_dir, "logs", "stdout.log")
     else:
         path = os.path.join(bot.game_dir, "logs", "latest.log")
-    if not os.path.isfile(path):
+    if not path or not os.path.isfile(path):
         return []
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             all_lines = f.read().splitlines()
         if source == "chat":
             all_lines = [l for l in all_lines if any(k in l for k in ("[CHAT]", "[ACTIONBAR]", "[SERVER_CHAT]", "[DirtNavTest]", "ChatHud"))]
+        if grep:
+            needle = grep.lower()
+            all_lines = [f"L{idx}: {l}" for idx, l in enumerate(all_lines) if needle in l.lower()]
+        if start >= 0:
+            return all_lines[start:start + lines]
         return all_lines[-lines:]
     except Exception:
         return []
@@ -1491,7 +1542,16 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             bot = resolve_bot()
             src = (query.get("source") or ["latest"])[0]
             ln = int((query.get("lines") or ["100"])[0])
-            await send_json(writer, {"ok": True, "bot_id": bot.bot_id, "source": src, "lines": read_log_tail(bot, src, ln)})
+            fn = (query.get("file") or [""])[0]
+            st_raw = (query.get("start") or ["-1"])[0]
+            st_idx = int(st_raw) if st_raw.lstrip("-").isdigit() else -1
+            gr = (query.get("grep") or [""])[0]
+            await send_json(writer, {
+                "ok": True,
+                "bot_id": bot.bot_id,
+                "source": src,
+                "lines": read_log_tail(bot, src, ln, file_name=fn, start=st_idx, grep=gr),
+            })
             return
 
         if path == "/api/restart" and method == "POST":
