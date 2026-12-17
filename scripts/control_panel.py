@@ -500,8 +500,8 @@ async def _ws_send_binary(writer: asyncio.StreamWriter, payload: bytes, drain: b
         await writer.drain()
 
 
-DEFAULT_STREAM_FPS = max(5, min(30, int(os.environ.get("STREAM_FPS", "25") or "25")))
-DEFAULT_STREAM_JPEG_Q = max(4, min(24, int(os.environ.get("STREAM_JPEG_Q", "14") or "14")))
+DEFAULT_STREAM_FPS = max(5, min(30, int(os.environ.get("STREAM_FPS", "20") or "20")))
+DEFAULT_STREAM_JPEG_Q = max(4, min(24, int(os.environ.get("STREAM_JPEG_Q", "16") or "16")))
 
 
 class BotFrameGrabber:
@@ -662,8 +662,9 @@ async def handle_ws_video(
     grabber = get_frame_grabber(bot)
     grabber.add_viewer(viewer_id, req_fps)
 
-    # 8-frame RTT credit window with clean backpressure drain sustains 20-30 FPS without tripping proxy buffer drops
-    max_credits = 8
+    # Strict 3-frame end-to-end credit window (ACKed post-decode by browser):
+    # Physically prevents Cloudflare/Render proxy bufferbloat (max ~100-200ms latency) while sustaining 15-30 FPS!
+    max_credits = 3
     credits = asyncio.Semaphore(max_credits)
     in_flight = 0
     closed = asyncio.Event()

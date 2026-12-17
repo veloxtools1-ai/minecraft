@@ -464,19 +464,19 @@
         </select>
         <select id="streamFpsSelect" onchange="if(viewMode!=='novnc') reloadVnc()" title="Live Stream Target FPS" style="width:auto;padding:4px 6px;font-size:11px;">
           <option value="30">30 FPS</option>
-          <option value="25" selected>25 FPS</option>
-          <option value="20">20 FPS</option>
+          <option value="25">25 FPS</option>
+          <option value="20" selected>20 FPS</option>
           <option value="15">15 FPS</option>
         </select>
-        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Cycle: Native MJPEG Stream -> WS Stream -> noVNC">MJPEG Live</button>
+        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Cycle: Low-Latency WS Stream -> MJPEG -> noVNC">WS Live</button>
         <button class="btn sm" onclick="reloadVnc()">Reload</button>
         <button class="btn sm" id="btnToggleDock" onclick="toggleDock()">Full Screen</button>
         <button class="btn sm" onclick="toggleFullScreen()">Browser FS</button>
       </div>
     </div>
     <div class="stage-body">
-      <img id="streamImg" alt="Live Bot Stream" />
-      <canvas id="streamCanvas" width="640" height="360" style="display:none;"></canvas>
+      <img id="streamImg" alt="Live Bot Stream" style="display:none;" />
+      <canvas id="streamCanvas" width="640" height="360"></canvas>
       <iframe id="vncFrame" src="about:blank" style="display:none;" allowfullscreen></iframe>
       <div id="playCaptureLayer" tabindex="0"></div>
       <div id="playHudBanner">
@@ -1001,7 +1001,7 @@ function renderBotsList() {
   }
 }
 
-let viewMode = 'mjpeg'; // 'mjpeg' (Native HTTP MJPEG Push), 'ws' (WebSocket Canvas), or 'novnc'
+let viewMode = 'ws'; // 'ws' (Low-Latency 3-Credit WebSocket Canvas), 'mjpeg' (HTTP MJPEG), or 'novnc'
 let videoWs = null;
 let videoFrames = 0;
 let videoFpsTimer = null;
@@ -1028,7 +1028,7 @@ function connectVideoWs(botId) {
   const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const fpsSel = document.getElementById('streamFpsSelect');
-  const targetFps = fpsSel ? fpsSel.value : '25';
+  const targetFps = fpsSel ? fpsSel.value : '20';
   const ws = new WebSocket(`${proto}//${location.host}/ws/video/${encodeURIComponent(botId)}?fps=${encodeURIComponent(targetFps)}`);
   ws.binaryType = 'blob';
   videoWs = ws;
@@ -1036,6 +1036,12 @@ function connectVideoWs(botId) {
   let lastKb = 0;
   let pendingBlob = null;
   let decoding = false;
+
+  function sendFrameAck() {
+    if (ws.readyState === WebSocket.OPEN) {
+      try { ws.send('a'); } catch (_) {}
+    }
+  }
 
   async function drainLatestFrame() {
     if (decoding || !pendingBlob) return;
@@ -1052,7 +1058,10 @@ function connectVideoWs(botId) {
         ctx.drawImage(bmp, 0, 0);
         bmp.close();
         videoFrames++;
-      } catch (_) {}
+      } catch (_) {
+      } finally {
+        sendFrameAck();
+      }
     }
     decoding = false;
   }
@@ -1068,8 +1077,9 @@ function connectVideoWs(botId) {
   ws.onmessage = (ev) => {
     if (!(ev.data instanceof Blob)) return;
     lastKb = Math.max(1, Math.round(ev.data.size / 1024));
-    if (ws.readyState === WebSocket.OPEN) {
-      try { ws.send('a'); } catch (_) {}
+    if (pendingBlob !== null) {
+      // Dropped superseded un-decoded frame: release its credit cleanly so semaphore stays balanced
+      sendFrameAck();
     }
     pendingBlob = ev.data;
     drainLatestFrame();
@@ -1082,7 +1092,7 @@ function connectVideoWs(botId) {
 }
 
 function toggleViewMode() {
-  viewMode = (viewMode === 'mjpeg') ? 'ws' : ((viewMode === 'ws') ? 'novnc' : 'mjpeg');
+  viewMode = (viewMode === 'ws') ? 'mjpeg' : ((viewMode === 'mjpeg') ? 'novnc' : 'ws');
   reloadVnc();
 }
 
@@ -1093,7 +1103,7 @@ function reloadVnc() {
   const img = document.getElementById('streamImg');
   const btn = document.getElementById('btnViewMode');
   const fpsSel = document.getElementById('streamFpsSelect');
-  const targetFps = fpsSel ? fpsSel.value : '25';
+  const targetFps = fpsSel ? fpsSel.value : '20';
   if (!b) { closeVideoWs(); stopMjpegImg(); frame.src = 'about:blank'; return; }
   if (viewMode === 'mjpeg') {
     closeVideoWs();
