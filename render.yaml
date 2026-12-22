@@ -1,13 +1,13 @@
 services:
   - type: web
-    name: corz-mc-bot
+    name: builder
     runtime: docker
     region: virginia
     plan: pro max
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     disk:
-      name: corz-mc-data
+      name: builder
       mountPath: /data
       sizeGB: 10
     envVars:
@@ -47,7 +47,7 @@ services:
         sync: false
       - key: CLIENT_MAX_INSTANCES
         value: "10"
-      - key: CORZ_ROLE
+      - key:BUILDER_ROLE
         value: leader
       - key: EXTRA_JVM_ARGS
         value: ""
