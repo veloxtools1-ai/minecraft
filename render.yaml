@@ -47,7 +47,7 @@ services:
         sync: false
       - key: CLIENT_MAX_INSTANCES
         value: "10"
-      - key:BUILDER_ROLE
+      - key: BUILDER_ROLE
         value: leader
       - key: EXTRA_JVM_ARGS
         value: ""
