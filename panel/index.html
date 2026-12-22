@@ -3,38 +3,48 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>CorzClient — Command Center</title>
+<title>BUILDER — Fleet Control Panel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
 <style>
   :root {
-    --bg: #05070c;
-    --glass: rgba(14, 18, 29, 0.78);
-    --glass-2: rgba(21, 27, 43, 0.72);
-    --glass-3: rgba(30, 39, 61, 0.85);
+    --bg: #07090f;
+    --bg-2: #0c101a;
+    --surface: #101625;
+    --surface-2: #151d30;
+    --surface-3: #1c263e;
     --border: rgba(255, 255, 255, 0.08);
+    --border-soft: rgba(255, 255, 255, 0.05);
     --border-hi: rgba(99, 102, 241, 0.55);
-    --text: #f1f5f9;
+    --text: #f8fafc;
+    --text-2: #cbd5e1;
     --muted: #8b9bb8;
     --dim: #5c6b86;
     --indigo: #6366f1;
-    --cyan: #06b6d4;
-    --green: #10b981;
+    --indigo-hi: #818cf8;
+    --cyan: #22d3ee;
+    --emerald: #10b981;
     --amber: #f59e0b;
-    --red: #ef4444;
-    --purple: #a855f7;
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --rose: #f43f5e;
+    --violet: #a855f7;
+    --display: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
     --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
   }
+
   * { box-sizing: border-box; }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.12); border-radius: 99px; }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
 
   body {
     margin: 0;
     background:
-      radial-gradient(900px 500px at 15% -10%, rgba(99,102,241,0.16), transparent 60%),
-      radial-gradient(700px 450px at 90% 110%, rgba(6,182,212,0.12), transparent 60%),
+      radial-gradient(900px 420px at 15% -12%, rgba(99, 102, 241, 0.13), transparent 60%),
+      radial-gradient(760px 380px at 90% -10%, rgba(34, 211, 238, 0.09), transparent 60%),
       var(--bg);
     color: var(--text);
     font-family: var(--sans);
@@ -42,162 +52,282 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    -webkit-font-smoothing: antialiased;
   }
 
-  /* Header */
+  .hidden-by-role { display: none !important; }
+
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes shakeX { 0%,100%{transform:translateX(0)} 20%,60%{transform:translateX(-6px)} 40%,80%{transform:translateX(6px)} }
+
+  /* Top Navigation */
   .topbar {
-    height: 56px;
-    padding: 0 16px;
+    height: 58px;
+    padding: 0 18px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    background: rgba(9, 12, 20, 0.82);
-    backdrop-filter: blur(16px);
+    gap: 14px;
+    background: rgba(10, 14, 24, 0.96);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
+    z-index: 40;
   }
   .brand {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 10px;
+    font-family: var(--display);
     font-weight: 800;
-    font-size: 14px;
-    letter-spacing: 0.04em;
+    font-size: 15px;
+    letter-spacing: 0.06em;
+    color: #fff;
+    cursor: pointer;
+    user-select: none;
   }
   .brand-mark {
-    width: 28px; height: 28px; border-radius: 8px;
+    width: 32px; height: 32px; border-radius: 9px;
     background: linear-gradient(135deg, var(--indigo), var(--cyan));
     display: grid; place-items: center;
-    box-shadow: 0 0 18px rgba(99,102,241,0.45);
-    font-size: 13px; color: #fff; font-weight: 900;
+    box-shadow: 0 0 16px rgba(99, 102, 241, 0.35);
+    transition: transform 0.2s var(--ease);
   }
-  .bot-switcher {
-    display: flex; align-items: center; gap: 6px;
-    overflow-x: auto; max-width: 44vw; padding: 2px 0;
-  }
-  .bot-chip {
-    display: inline-flex; align-items: center; gap: 7px;
-    padding: 6px 11px; border-radius: 999px;
-    background: rgba(255,255,255,0.04);
-    border: 1px solid var(--border);
-    font-size: 12px; font-weight: 600; color: var(--muted);
-    cursor: pointer; white-space: nowrap; transition: all .15s ease;
-  }
-  .bot-chip:hover { background: rgba(255,255,255,0.08); color: var(--text); }
-  .bot-chip.active {
-    background: linear-gradient(135deg, rgba(99,102,241,0.22), rgba(6,182,212,0.14));
-    border-color: var(--border-hi);
-    color: #fff;
-    box-shadow: 0 0 16px rgba(99,102,241,0.22);
-  }
-  .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex-shrink: 0; }
-  .pulse.on { background: var(--green); box-shadow: 0 0 10px var(--green); }
-  .pulse.boot { background: var(--amber); box-shadow: 0 0 10px var(--amber); }
+  .brand:hover .brand-mark { transform: scale(1.06); }
+  .brand-mark svg { width: 17px; height: 17px; }
 
-  .badge {
-    font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em;
-    padding: 2px 6px; border-radius: 999px; text-transform: uppercase;
-    background: rgba(255,255,255,0.08); color: var(--muted);
+  /* Sliding Main Tabs */
+  .nav-tabs {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 10px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    gap: 2px;
   }
-  .badge.msa { background: rgba(6,182,212,0.18); color: #67e8f9; }
-  .badge.cracked { background: rgba(168,85,247,0.2); color: #d8b4fe; }
+  .nav-tab {
+    position: relative; z-index: 1;
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 6px 14px; border-radius: 8px; border: 0;
+    background: transparent; color: var(--muted);
+    font-family: var(--sans); font-size: 12.5px; font-weight: 600;
+    cursor: pointer; transition: color 0.16s ease; white-space: nowrap;
+  }
+  .nav-tab:hover { color: var(--text); }
+  .nav-tab.active { color: #fff; }
+  .nav-tab svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .nav-pill-bg {
+    position: absolute; top: 3px; bottom: 3px; left: 3px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, rgba(99, 102, 241, 0.35), rgba(34, 211, 238, 0.2));
+    border: 1px solid rgba(129, 140, 248, 0.45);
+    transition: transform 0.26s var(--ease), width 0.26s var(--ease);
+    pointer-events: none;
+  }
 
   .hud-group { display: flex; align-items: center; gap: 8px; }
   .hud-pill {
     display: inline-flex; align-items: center; gap: 6px;
-    padding: 5px 10px; border-radius: 999px;
-    background: rgba(255,255,255,0.04); border: 1px solid var(--border);
-    font-size: 11.5px; color: var(--muted);
+    padding: 5px 10px; border-radius: 8px;
+    background: var(--bg-2); border: 1px solid var(--border);
+    font-size: 11.5px; color: var(--muted); white-space: nowrap;
   }
-  .hud-pill b { color: var(--text); font-weight: 600; }
-  .hud-pill.clickable { cursor: pointer; }
+  .hud-pill b { color: var(--text); font-weight: 600; font-family: var(--mono); }
+  .hud-pill.clickable { cursor: pointer; transition: border-color 0.15s; }
   .hud-pill.clickable:hover { border-color: var(--cyan); color: #fff; }
+  .hud-pill.quota { border-color: rgba(99, 102, 241, 0.4); color: #c7d2fe; }
+  .hud-pill.quota.full { border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
+
+  .pulse {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--dim); flex-shrink: 0; display: inline-block;
+  }
+  .pulse.on { background: var(--emerald); box-shadow: 0 0 8px rgba(16, 185, 129, 0.7); }
+  .pulse.boot { background: var(--amber); box-shadow: 0 0 8px rgba(245, 158, 11, 0.65); }
 
   /* Buttons */
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    background: rgba(255,255,255,0.05);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 7px 12px;
-    font-size: 12px; font-weight: 600;
+    background: var(--surface-2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 12px; font-family: var(--sans); font-size: 12px; font-weight: 600;
     cursor: pointer; user-select: none; touch-action: manipulation;
-    transition: all .14s ease;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s var(--ease);
   }
-  .btn:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.18); }
-  .btn:active, .btn.active {
-    background: linear-gradient(135deg, var(--indigo), #4f46e5);
-    border-color: var(--indigo); color: #fff; transform: scale(.97);
-  }
+  .btn:hover { background: var(--surface-3); border-color: rgba(255, 255, 255, 0.18); }
+  .btn:active, .btn.active { background: var(--indigo); border-color: var(--indigo-hi); color: #fff; transform: scale(0.97); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
   .btn.primary {
     background: linear-gradient(135deg, var(--indigo), #4f46e5);
-    border-color: rgba(129,140,248,0.5); color: #fff;
-    box-shadow: 0 4px 14px rgba(99,102,241,0.3);
+    border-color: rgba(129, 140, 248, 0.55); color: #fff;
   }
-  .btn.primary:hover { filter: brightness(1.1); }
-  .btn.green { background: rgba(16,185,129,0.18); border-color: rgba(16,185,129,0.45); color: #6ee7b7; }
-  .btn.green:hover { background: var(--green); color: #04130c; }
-  .btn.danger { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.35); color: #fca5a5; }
-  .btn.danger:hover { background: var(--red); color: #fff; }
-  .btn.sm { padding: 5px 9px; font-size: 11px; border-radius: 7px; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.green { background: rgba(16, 185, 129, 0.14); border-color: rgba(16, 185, 129, 0.42); color: #6ee7b7; }
+  .btn.green:hover { background: var(--emerald); color: #04130c; }
+  .btn.danger { background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.38); color: #fda4af; }
+  .btn.danger:hover { background: var(--rose); color: #fff; }
+  .btn.sm { padding: 5px 9px; font-size: 11.5px; border-radius: 7px; }
+  .btn.xs { padding: 4px 8px; font-size: 11px; border-radius: 6px; }
 
-  /* Shell Layout */
+  .badge {
+    font-family: var(--mono); font-size: 9.5px; font-weight: 600;
+    letter-spacing: 0.04em; padding: 2px 6px; border-radius: 999px; text-transform: uppercase;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08); color: var(--muted);
+  }
+  .badge.msa { background: rgba(34, 211, 238, 0.14); border-color: rgba(34, 211, 238, 0.32); color: #67e8f9; }
+  .badge.cracked { background: rgba(168, 85, 247, 0.16); border-color: rgba(168, 85, 247, 0.34); color: #d8b4fe; }
+  .badge.ok { background: rgba(16, 185, 129, 0.15); border-color: rgba(16, 185, 129, 0.34); color: #6ee7b7; }
+  .badge.err { background: rgba(244, 63, 94, 0.16); border-color: rgba(244, 63, 94, 0.38); color: #fda4af; }
+  .badge.leader { background: rgba(99, 102, 241, 0.18); border-color: rgba(129, 140, 248, 0.4); color: #c7d2fe; }
+
+  /* Views */
+  .view-section { display: none; flex: 1; min-height: 0; }
+  .view-section.active { display: flex; flex-direction: column; animation: fadeIn 0.18s ease; }
+
+  /* =========================================================
+     VIEW 1: BULK FLEET MANAGER (10+ INSTANCES, ZERO LAG)
+     ========================================================= */
+  .fleet-wrap {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 20px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 13px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    contain: layout style;
+  }
+  .kpi-lbl { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .kpi-val { font-family: var(--display); font-size: 22px; font-weight: 800; margin-top: 3px; color: #fff; }
+  .kpi-sub { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+
+  .bulk-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 11px 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .filter-pills { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .fpill {
+    border: 1px solid var(--border); background: var(--bg-2); color: var(--muted);
+    border-radius: 7px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .fpill:hover { color: var(--text); }
+  .fpill.active { background: rgba(99, 102, 241, 0.22); border-color: var(--border-hi); color: #fff; }
+
+  .bulk-cmd-bar {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .fleet-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(295px, 1fr));
+    gap: 12px;
+  }
+  .fleet-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    contain: layout style;
+    transition: border-color 0.15s ease, transform 0.15s var(--ease);
+  }
+  .fleet-card:hover { border-color: rgba(255, 255, 255, 0.18); transform: translateY(-1px); }
+  .fleet-card.selected { border-color: var(--border-hi); background: #131a2e; }
+  .fleet-card.active-view { box-shadow: inset 0 0 0 1px rgba(34, 211, 238, 0.5); }
+
+  .fc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .fc-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .fc-title b { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fc-meta {
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .fc-err {
+    font-family: var(--mono); font-size: 10.5px; color: #fda4af;
+    background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.25);
+    border-radius: 6px; padding: 5px 8px; word-break: break-word;
+  }
+  .fc-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 2px; }
+
+  /* =========================================================
+     VIEW 2: LIVE STUDIO (STREAM + INSPECTOR)
+     ========================================================= */
+  .studio-bar {
+    height: 48px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--bg-2);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .bot-switcher {
+    display: flex; align-items: center; gap: 6px;
+    overflow-x: auto; max-width: 62vw; padding: 2px 0;
+  }
+  .bot-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 10px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--border);
+    font-size: 12px; font-weight: 600; color: var(--muted);
+    cursor: pointer; white-space: nowrap; transition: all 0.14s ease;
+  }
+  .bot-chip:hover { color: var(--text); border-color: rgba(255, 255, 255, 0.18); }
+  .bot-chip.active {
+    background: rgba(99, 102, 241, 0.22); border-color: var(--border-hi); color: #fff;
+  }
+
   .shell {
     flex: 1;
     display: grid;
-    grid-template-columns: 60px minmax(0, 1fr) 430px;
+    grid-template-columns: minmax(0, 1fr) 440px;
     min-height: 0;
   }
-  @media (max-width: 1080px) {
-    body { height: auto; overflow: auto; }
-    .shell { grid-template-columns: 1fr; }
-    .rail { flex-direction: row !important; height: 52px; border-right: 0 !important; border-bottom: 1px solid var(--border); justify-content: space-around; }
-    .stage { height: 52vh; min-height: 320px; }
-  }
+  .shell.collapsed { grid-template-columns: minmax(0, 1fr) 0px; }
+  .shell.collapsed .inspector { display: none; }
 
-  /* Left Icon Rail */
-  .rail {
-    background: rgba(8, 11, 18, 0.9);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 10px 0;
-    gap: 6px;
-  }
-  .rail-btn {
-    width: 42px; height: 42px; border-radius: 11px;
-    display: grid; place-items: center;
-    color: var(--muted); cursor: pointer;
-    border: 1px solid transparent; transition: all .15s;
-    position: relative;
-  }
-  .rail-btn:hover { color: var(--text); background: rgba(255,255,255,0.06); }
-  .rail-btn.active {
-    color: #fff;
-    background: linear-gradient(135deg, rgba(99,102,241,0.28), rgba(6,182,212,0.16));
-    border-color: var(--border-hi);
-    box-shadow: 0 0 16px rgba(99,102,241,0.25);
-  }
-  .rail-btn svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-
-  /* Center Live Stage */
   .stage {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    background: #020306;
-    border-right: 1px solid var(--border);
-    min-height: 0;
+    position: relative; display: flex; flex-direction: column;
+    background: #020306; border-right: 1px solid var(--border); min-height: 0;
   }
   .stage-bar {
-    height: 42px;
-    padding: 0 14px;
-    display: flex; align-items: center; justify-content: space-between;
-    background: rgba(11, 15, 25, 0.85);
-    border-bottom: 1px solid var(--border);
+    height: 42px; padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--bg-2); border-bottom: 1px solid var(--border);
     font-size: 12px; color: var(--muted);
   }
   .stage-body { position: relative; flex: 1; min-height: 0; background: #000; }
@@ -207,626 +337,1155 @@
   }
   #vncFrame { width: 100%; height: 100%; border: 0; display: block; background: #000; }
 
-  /* Smart Live Boot / Crash Overlay (never leaves user staring at mysterious black screen) */
-
-  .shell.collapsed { grid-template-columns: 60px minmax(0, 1fr) 0px; }
-  .shell.collapsed .inspector { display: none; }
-  #playCaptureLayer {
-    position: absolute; inset: 0; z-index: 8;
-    display: none; cursor: crosshair; background: transparent;
-  }
+  #playCaptureLayer { position: absolute; inset: 0; z-index: 8; display: none; cursor: crosshair; background: transparent; }
   #playCaptureLayer.active { display: block; }
   #playHudBanner {
     position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
     z-index: 9; display: none; align-items: center; gap: 10px;
     padding: 6px 14px; border-radius: 999px;
-    background: rgba(9, 12, 20, 0.82); backdrop-filter: blur(12px);
-    border: 1px solid rgba(6, 182, 212, 0.55);
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+    background: rgba(8, 12, 22, 0.92); border: 1px solid rgba(34, 211, 238, 0.55);
     font-size: 11.5px; color: #e2e8f0; pointer-events: none;
   }
   #playHudBanner.show { display: inline-flex; }
 
   #stageOverlay {
     position: absolute; inset: 0;
-    background: rgba(5, 7, 12, 0.86);
-    backdrop-filter: blur(10px);
-    display: none;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    z-index: 10;
+    background: rgba(5, 7, 13, 0.88);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    padding: 20px; z-index: 10;
   }
   #stageOverlay.show { display: flex; }
   .overlay-card {
-    width: 100%; max-width: 580px;
-    background: var(--glass);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
-    box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    width: 100%; max-width: 540px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 14px; padding: 18px;
   }
   .overlay-log {
-    margin-top: 10px;
-    background: #04060a;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px;
-    font-family: var(--mono);
-    font-size: 11px;
-    color: #94a3b8;
-    max-height: 170px;
-    overflow-y: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
+    margin-top: 10px; background: #04060b; border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px; font-family: var(--mono); font-size: 11px;
+    color: #94a3b8; max-height: 160px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
   }
 
-  /* Right Inspector Drawer */
+  /* Inspector */
   .inspector {
-    background: var(--glass);
-    backdrop-filter: blur(18px);
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
+    background: var(--bg-2);
+    display: flex; flex-direction: column; min-height: 0;
   }
-  .inspector-head {
-    height: 42px;
-    padding: 0 14px;
-    display: flex; align-items: center; justify-content: space-between;
-    border-bottom: 1px solid var(--border);
-    font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;
-    color: var(--muted);
+  .inspector-tabs {
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px;
+    padding: 8px 10px; border-bottom: 1px solid var(--border);
+    background: #080b14; flex-shrink: 0;
   }
-  .pane {
-    flex: 1; overflow-y: auto; padding: 14px;
-    display: none; flex-direction: column; gap: 12px;
+  .itab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    padding: 7px 4px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); font-family: var(--sans);
+    font-size: 10.5px; font-weight: 600; cursor: pointer; transition: all 0.14s ease;
   }
+  .itab svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .itab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+  .itab.active { color: #fff; background: rgba(99, 102, 241, 0.24); border-color: var(--border-hi); }
+
+  .pane { flex: 1; overflow-y: auto; padding: 14px; display: none; flex-direction: column; gap: 12px; }
   .pane.active { display: flex; }
 
   .card {
-    background: var(--glass-2);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 12px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 11px; padding: 13px;
   }
+  .card.featured { border-color: rgba(99, 102, 241, 0.5); background: linear-gradient(135deg, rgba(99,102,241,0.12), rgba(34,211,238,0.05)); }
+  .card.emerald { border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.06); }
   .card-title {
-    margin: 0 0 10px 0;
-    font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
-    color: var(--muted);
-    display: flex; align-items: center; justify-content: space-between;
+    margin: 0 0 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--muted);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
 
-  .row { display: flex; align-items: center; gap: 6px; }
+  .row { display: flex; align-items: center; gap: 7px; }
   .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
 
-  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
   .field label { font-size: 11px; font-weight: 600; color: var(--muted); }
-  input[type="text"], input[type="password"], input[type="number"], select {
-    width: 100%;
-    background: rgba(5, 8, 15, 0.85);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 10px;
-    font-size: 12.5px;
-    outline: none;
-    transition: border-color .15s;
+  input[type="text"], input[type="email"], input[type="password"], input[type="number"], select, textarea {
+    width: 100%; background: #070a12; color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-family: var(--sans); font-size: 12.5px; outline: none;
+    transition: border-color 0.14s ease;
   }
-  input:focus, select:focus { border-color: var(--indigo); }
-
-  .bot-card {
-    background: rgba(6, 9, 16, 0.72);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 10px 11px;
-    display: flex; flex-direction: column; gap: 7px;
-    transition: border-color .15s;
-  }
-  .bot-card.selected { border-color: var(--border-hi); background: rgba(99,102,241,0.08); }
+  input:focus, select:focus, textarea:focus { border-color: var(--indigo-hi); }
+  input[type="checkbox"] { accent-color: var(--indigo); cursor: pointer; }
 
   .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; max-width: 240px; margin: 0 auto; }
-  .dpad .btn { padding: 14px 6px; font-size: 13px; border-radius: 10px; }
+  .dpad .btn { padding: 13px 6px; font-size: 13px; }
   .hotbar { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
   .hotbar .btn { padding: 8px 0; font-family: var(--mono); }
 
   .terminal {
-    background: #04060a;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 11px;
-    font-family: var(--mono);
-    font-size: 11.5px;
-    line-height: 1.5;
-    min-height: 220px;
-    max-height: 360px;
-    overflow-y: auto;
-    white-space: pre-wrap;
-    word-break: break-word;
+    background: #04060b; border: 1px solid var(--border); border-radius: 10px;
+    padding: 11px; font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+    min-height: 200px; max-height: 360px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
   }
   .c-cmd { color: #818cf8; }
   .c-ok { color: #34d399; }
-  .c-err { color: #f87171; }
+  .c-err { color: #fb7185; }
   .c-dim { color: #94a3b8; }
 
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip-wrap {
-    display: inline-flex; align-items: center;
-    background: rgba(255,255,255,0.04); border: 1px solid var(--border);
-    border-radius: 8px; overflow: hidden;
-  }
+  .chip-wrap { display: inline-flex; align-items: center; background: var(--bg-2); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
   .chip-wrap button { border: 0; border-radius: 0; background: transparent; padding: 5px 9px; }
   .chip-wrap .chip-x { color: var(--dim); padding: 5px 7px; border-left: 1px solid var(--border); }
-  .chip-wrap .chip-x:hover { color: var(--red); background: rgba(239,68,68,0.16); }
+  .chip-wrap .chip-x:hover { color: var(--rose); background: rgba(244, 63, 94, 0.15); }
 
   .dropzone {
-    border: 1.5px dashed rgba(99,102,241,0.45);
-    border-radius: 10px;
-    padding: 16px;
-    text-align: center;
-    background: rgba(99,102,241,0.05);
-    cursor: pointer;
-    transition: all .15s;
+    border: 1.5px dashed rgba(99, 102, 241, 0.45); border-radius: 10px;
+    padding: 18px 14px; text-align: center; background: rgba(99, 102, 241, 0.05);
+    cursor: pointer; transition: border-color 0.15s, background 0.15s;
   }
-  .dropzone:hover { background: rgba(99,102,241,0.12); border-color: var(--indigo); }
+  .dropzone:hover, .dropzone.dragover { background: rgba(99, 102, 241, 0.12); border-color: var(--cyan); }
   .progress-track { width: 100%; height: 6px; background: rgba(255,255,255,0.06); border-radius: 99px; overflow: hidden; display: none; margin-top: 10px; }
-  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--indigo), var(--cyan)); transition: width .12s; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--indigo), var(--cyan)); transition: width 0.12s; }
 
-  #loginGate {
-    position: fixed; inset: 0;
-    background: rgba(4, 6, 11, 0.94); backdrop-filter: blur(16px);
-    display: none; align-items: center; justify-content: center; z-index: 999;
+  /* Modals */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(4, 6, 12, 0.88);
+    display: none; align-items: center; justify-content: center; z-index: 999; padding: 16px;
   }
-  #loginGate.show { display: flex; }
-  .login-box {
-    background: var(--glass); border: 1px solid var(--border);
-    border-radius: 16px; padding: 26px; width: 360px; max-width: 92vw;
-    box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+  .modal-backdrop.show { display: flex; animation: fadeIn 0.18s ease; }
+  .modal-card {
+    background: var(--surface); border: 1px solid rgba(129, 140, 248, 0.35);
+    border-radius: 16px; padding: 24px; width: 420px; max-width: 95vw;
+    max-height: 92vh; overflow-y: auto;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    animation: fadeUp 0.22s var(--ease);
+  }
+  .modal-card.wide { width: 540px; }
+  .modal-card.shake { animation: shakeX 0.32s ease; }
+
+  .shield-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 14px; }
+  .shield-box { background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 9px; padding: 8px 10px; }
+  .shield-box b { display: block; color: #6ee7b7; font-family: var(--mono); font-size: 10.5px; }
+  .shield-box span { color: var(--muted); font-size: 10.5px; }
+  .toggle-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: 9px; background: var(--bg-2);
+    border: 1px solid var(--border); margin-bottom: 8px; font-size: 12.5px;
+  }
+  .toggle-row small { display: block; color: var(--dim); font-size: 11px; margin-top: 2px; }
+  .stepper { display: inline-flex; align-items: center; gap: 6px; }
+  .stepper button { width: 30px; height: 30px; padding: 0; font-size: 15px; }
+  .stepper input { width: 60px; text-align: center; font-family: var(--mono); font-weight: 700; }
+
+  /* Toast */
+  #toastStack { position: fixed; right: 16px; bottom: 16px; z-index: 1200; display: flex; flex-direction: column; gap: 7px; pointer-events: none; }
+  .toast {
+    pointer-events: auto; display: flex; align-items: center; gap: 9px;
+    padding: 10px 14px; border-radius: 10px; background: var(--surface);
+    border: 1px solid var(--border-hi); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    font-size: 12.5px; color: #fff; animation: fadeUp 0.2s var(--ease); max-width: 340px;
+  }
+  .toast.ok { border-color: rgba(16, 185, 129, 0.5); }
+  .toast.err { border-color: rgba(244, 63, 94, 0.55); }
+
+  @media (max-width: 1100px) {
+    body { height: auto; overflow: auto; }
+    .kpi-strip { grid-template-columns: repeat(2, 1fr); }
+    .shell { grid-template-columns: 1fr; }
+    .stage { height: 52vh; min-height: 320px; }
   }
 </style>
 </head>
 <body>
 
-<div id="loginGate">
-  <div class="login-box">
-    <div class="brand" style="margin-bottom:10px;">
-      <div class="brand-mark">C</div>
-      <span>CORZCLIENT COMMAND</span>
+<div id="toastStack"></div>
+
+<!-- SIMPLE PANEL PASSWORD LOGIN GATE -->
+<div id="loginGate" class="modal-backdrop">
+  <div id="loginBox" class="modal-card">
+    <div class="brand" style="margin-bottom:14px;" onclick="handleBrandClick()">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path d="M12 22V12"/><path d="M21 7l-9 5-9-5"/>
+        </svg>
+      </div>
+      <span>BUILDER</span>
     </div>
-    <p style="margin:0 0 16px 0;font-size:12.5px;color:var(--muted);">Enter your panel password to unlock your live bot fleet.</p>
+    <p style="margin:0 0 16px;font-size:13px;color:var(--muted);line-height:1.5;">Enter your panel password to access your Builder instances.</p>
     <div class="field">
-      <input id="loginPassword" type="password" placeholder="PANEL_PASSWORD" onkeydown="if(event.key==='Enter') doLogin()" />
+      <label>Panel Password</label>
+      <input id="loginPassword" type="password" placeholder="Enter panel password..." onkeydown="if(event.key==='Enter') doLogin()" />
     </div>
-    <button class="btn primary" style="width:100%;padding:10px;" onclick="doLogin()">Unlock Control Center</button>
-    <div id="loginErr" style="color:var(--red);font-size:12px;margin-top:8px;"></div>
+    <button class="btn primary" style="width:100%;padding:10px;margin-top:4px;" onclick="doLogin()">Unlock Panel</button>
+    <div id="loginErr" style="color:var(--rose);font-size:12px;margin-top:9px;min-height:16px;"></div>
   </div>
 </div>
 
-<header class="topbar">
-  <div class="row" style="gap:14px;">
-    <div class="brand">
-      <div class="brand-mark">C</div>
-      <span>CORZ<span style="color:var(--cyan);">CLIENT</span></span>
+<!-- HIDDEN ADMIN MODAL (Ctrl+Shift+A or Triple-Click BUILDER logo) -->
+<div id="adminModal" class="modal-backdrop" onclick="if(event.target===this) closeAdminModal()">
+  <div id="adminModalCard" class="modal-card wide">
+    <!-- STEP A: Hidden Admin Email + Password Login -->
+    <div id="adminLoginView">
+      <div class="row-between" style="margin-bottom:10px;">
+        <h3 style="margin:0;font-family:var(--display);font-size:17px;">Admin Sign In</h3>
+        <button class="btn sm" onclick="closeAdminModal()">✕</button>
+      </div>
+      <div class="field">
+        <label>Admin Email</label>
+        <input id="admLoginEmail" type="email" placeholder="admin@email.com" onkeydown="if(event.key==='Enter') doAdminLogin()" />
+      </div>
+      <div class="field">
+        <label>Admin Password</label>
+        <input id="admLoginPass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter') doAdminLogin()" />
+      </div>
+      <button class="btn primary" style="width:100%;padding:10px;margin-top:4px;" onclick="doAdminLogin()">Sign In as Admin</button>
+      <div id="admLoginErr" style="color:var(--rose);font-size:12px;margin-top:9px;min-height:16px;"></div>
     </div>
-    <div id="botStrip" class="bot-switcher"></div>
-    <button class="btn sm primary" onclick="openNewBotForm()">+ New Instance</button>
+
+    <!-- STEP B: Admin Access & Instance Quota Control -->
+    <div id="adminControlView" style="display:none;">
+      <div class="row-between" style="margin-bottom:6px;">
+        <div class="row" style="gap:8px;">
+          <span class="pulse on"></span>
+          <h3 style="margin:0;font-family:var(--display);font-size:17px;">Hidden Admin Access Control</h3>
+        </div>
+        <button class="btn sm" onclick="closeAdminModal()">✕</button>
+      </div>
+      <p style="margin:0 0 10px;font-size:12px;color:var(--muted);line-height:1.5;">
+        Control the shared user's allowed instance count and password. JARs, mods, and schematics remain strictly locked (<code style="font-family:var(--mono);color:var(--emerald);">403 Forbidden</code>) server-side.
+      </p>
+
+      <div class="shield-grid">
+        <div class="shield-box"><b>JARS &amp; MODS</b><span>403 Server Locked</span></div>
+        <div class="shield-box"><b>SCHEMATICS</b><span>403 Server Locked</span></div>
+        <div class="shield-box"><b>LOG SCRUBBER</b><span>Paths Redacted</span></div>
+      </div>
+
+      <div class="toggle-row">
+        <div>
+          <b>Shared User Access Enabled</b>
+          <small>Toggle off to instantly block shared user login</small>
+        </div>
+        <input id="admClientEnabled" type="checkbox" style="width:18px;height:18px;" />
+      </div>
+
+      <div class="toggle-row">
+        <div>
+          <b>Allowed Bot Instances</b>
+          <small id="admQuotaInfo">Max instances the shared user can create or run</small>
+        </div>
+        <div class="stepper">
+          <button class="btn sm" type="button" onclick="stepAdminQuota(-1)">−</button>
+          <input id="admMaxInstances" type="number" min="0" max="20" value="10" />
+          <button class="btn sm" type="button" onclick="stepAdminQuota(1)">+</button>
+        </div>
+      </div>
+
+      <div class="field" style="margin-top:10px;">
+        <label>Shared User Panel Password <span id="admPwBadge" class="badge" style="margin-left:6px;">Not Set</span></label>
+        <input id="admClientPass" type="password" placeholder="Enter new password for shared user (blank = keep)" />
+      </div>
+
+      <div class="toggle-row">
+        <div>
+          <b>Allow Scrubbed In-Game Chat Logs</b>
+          <small>Off = Logs tab hidden; On = In-Game Chat only (filenames redacted)</small>
+        </div>
+        <input id="admAllowLogs" type="checkbox" style="width:18px;height:18px;" />
+      </div>
+
+      <div class="toggle-row">
+        <div>
+          <b>Allow Overnight Local World</b>
+          <small>Off by default so local schematic filenames stay hidden</small>
+        </div>
+        <input id="admAllowOvernight" type="checkbox" style="width:18px;height:18px;" />
+      </div>
+
+      <div class="row" style="margin-top:12px;">
+        <button class="btn primary" style="flex:1;" onclick="saveAdminAccess()">Save Access Rules</button>
+        <button class="btn danger" onclick="revokeClientSession()">Kick Shared User</button>
+      </div>
+
+      <div id="admDemoBar" style="display:none;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+        <div class="row-between">
+          <span style="font-size:11.5px;color:var(--muted);">Canvas Preview: test the locked-down shared view</span>
+          <button class="btn sm" onclick="toggleDemoRole()">Switch to Shared User View</button>
+        </div>
+      </div>
+
+      <div id="admMsg" style="margin-top:9px;font-size:11.5px;font-family:var(--mono);color:var(--muted);min-height:16px;"></div>
+    </div>
   </div>
+</div>
+
+<!-- ADD / EDIT / BULK LAUNCH BOT MODAL -->
+<div id="botModal" class="modal-backdrop" onclick="if(event.target===this) closeBotModal()">
+  <div class="modal-card wide">
+    <div class="row-between" style="margin-bottom:12px;">
+      <h3 id="botFormTitle" style="margin:0;font-family:var(--display);font-size:17px;">Launch Bot Instance</h3>
+      <div class="row">
+        <button id="btnModeSingle" class="btn xs primary" onclick="setAddMode('single')">Single</button>
+        <button id="btnModeBulk" class="btn xs" onclick="setAddMode('bulk')">Bulk (Up to 10)</button>
+        <button class="btn xs" onclick="closeBotModal()">✕</button>
+      </div>
+    </div>
+
+    <input type="hidden" id="bfEditId" value="" />
+
+    <!-- SINGLE MODE -->
+    <div id="singleBotFields">
+      <div class="grid-2">
+        <div class="field">
+          <label>Account Mode</label>
+          <select id="bfAccMode" onchange="toggleAccFields()">
+            <option value="msa">Premium (Access Token)</option>
+            <option value="cracked">Cracked / Offline</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Username</label>
+          <input id="bfUser" type="text" placeholder="BotIGN" />
+        </div>
+      </div>
+      <div id="msaFields">
+        <div class="field">
+          <label>MSA Access Token (SSID)</label>
+          <div class="row">
+            <input id="bfToken" type="password" placeholder="Paste SSID / Access Token (blank on edit = keep)" />
+            <button class="btn sm primary" type="button" onclick="validateTokenField()" style="white-space:nowrap;">Check &amp; Fill</button>
+          </div>
+          <div id="bfTokenStatus" style="font-size:11px;font-family:var(--mono);color:var(--dim);min-height:14px;"></div>
+        </div>
+        <div class="field">
+          <label>UUID (auto-filled from token)</label>
+          <input id="bfUuid" type="text" placeholder="Auto-filled on Check &amp; Fill or Save" />
+        </div>
+      </div>
+    </div>
+
+    <!-- BULK MODE (UP TO 10 INSTANCES AT ONCE) -->
+    <div id="bulkBotFields" style="display:none;">
+      <div class="field">
+        <label>Bulk Account Mode</label>
+        <select id="bulkAccMode">
+          <option value="msa">Premium (One MSA Access Token per line)</option>
+          <option value="cracked">Cracked / Offline (One Username per line)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Accounts List (1 per line — optional proxy after comma: <code style="font-family:var(--mono);">account,host:port:user:pass</code>)</label>
+        <textarea id="bulkAccountsText" rows="5" placeholder="Builder01&#10;Builder02&#10;Builder03&#10;...up to 10 lines"></textarea>
+      </div>
+    </div>
+
+    <!-- SHARED SERVER / PERF FIELDS -->
+    <div class="grid-2">
+      <div class="field"><label>Server Host</label><input id="bfSrvHost" type="text" value="donutsmp.net" /></div>
+      <div class="field"><label>Port</label><input id="bfSrvPort" type="number" value="25565" /></div>
+    </div>
+    <div class="field" id="singleProxyWrap">
+      <label>SOCKS5 Proxy (host:port:user:pass — optional)</label>
+      <input id="bfProxy" type="password" placeholder="Leave blank for Direct or keep saved" />
+    </div>
+    <div class="field">
+      <label>Supply Mode</label>
+      <select id="bfSupplyMode">
+        <option value="auto" selected>Auto (Remote = Real Chests + /order, Local = /give)</option>
+        <option value="real_order">Real Server: /home 1 Chests + /order</option>
+        <option value="real_chests">Real Server: /home 1 Chests Only</option>
+        <option value="test_give">Test Server: /give + /clear (Local OP only)</option>
+      </select>
+    </div>
+    <div class="grid-3">
+      <div class="field">
+        <label>Role</label>
+        <select id="bfRole">
+          <option value="leader">Leader</option>
+          <option value="worker" selected>Worker</option>
+          <option value="">None</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>JVM RAM</label>
+        <select id="bfXmx">
+          <option value="1G">1 GB</option>
+          <option value="1536M" selected>1.5 GB (10-Bot Ideal)</option>
+          <option value="2G">2 GB</option>
+          <option value="3G">3 GB</option>
+          <option value="4G">4 GB</option>
+          <option value="6G">6 GB</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>FPS / Res / RD</label>
+        <select id="bfPerf">
+          <option value="30,2,640x360" selected>30 FPS • 640×360 • RD 2 (10-Bot No-Lag)</option>
+          <option value="60,3,640x360">60 FPS • 640×360 • RD 3 (Fast)</option>
+          <option value="60,4,854x480">60 FPS • 854×480 • RD 4 (Balanced)</option>
+          <option value="60,4,1280x720">60 FPS • 1280×720 • RD 4 (HD)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:6px;">
+      <button id="btnSubmitBot" class="btn primary" style="flex:1;padding:10px;" onclick="submitBotForm()">Save &amp; Launch Bot</button>
+      <button class="btn" onclick="resetBotForm()">Clear</button>
+    </div>
+    <div id="bfMsg" style="margin-top:8px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
+  </div>
+</div>
+
+<!-- TOP BAR -->
+<header class="topbar">
+  <div class="row" style="gap:16px;">
+    <div class="brand" onclick="handleBrandClick()">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path d="M12 22V12"/><path d="M21 7l-9 5-9-5"/>
+        </svg>
+      </div>
+      <span>BUILDER</span>
+    </div>
+
+    <nav class="nav-tabs" id="mainNavTabs">
+      <div class="nav-pill-bg" id="navPillBg"></div>
+      <button class="nav-tab active" data-view="fleet" onclick="switchView('fleet')">
+        <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Fleet (Bulk)</span>
+      </button>
+      <button class="nav-tab" data-view="studio" onclick="switchView('studio')">
+        <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span>Live Studio</span>
+      </button>
+    </nav>
+  </div>
+
   <div class="hud-group">
+    <span id="clientQuotaPill" class="hud-pill quota hidden-by-role">0 / 10 Slots</span>
     <span class="hud-pill">RAM <b id="pillMem">—</b></span>
-    <span class="hud-pill">Proxy <b id="pillProxy">—</b></span>
-    <span class="hud-pill clickable" onclick="quickPing()" title="Measure real server ping">Ping <b id="pillPing">Test</b></span>
-    <button class="btn sm green" onclick="activeBotPower('start')">Start</button>
-    <button class="btn sm" onclick="activeBotPower('restart')">Restart</button>
-    <button class="btn sm danger" onclick="activeBotPower('stop')">Stop</button>
+    <span class="hud-pill clickable" onclick="quickPing()" title="Ping active bot server">Ping <b id="pillPing">Test</b></span>
+    <button id="btnNewInstance" class="btn sm primary" onclick="openBotModal('single')">+ Add / Bulk Launch</button>
+    <button id="btnLogout" class="btn sm" style="display:none;" onclick="doLogout()">Sign Out</button>
   </div>
 </header>
 
-<div class="shell">
-  <!-- LEFT ICON RAIL -->
-  <nav class="rail">
-    <div class="rail-btn active" data-tab="bots" title="Bot Fleet & Instances" onclick="switchTab('bots', this)">
-      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4"/></svg>
-    </div>
-    <div class="rail-btn" data-tab="move" title="Movement & Camera Controls" onclick="switchTab('move', this)">
-      <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>
-    </div>
-    <div class="rail-btn" data-tab="cmd" title="Commands & Custom Macros" onclick="switchTab('cmd', this)">
-      <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-    </div>
-    <div class="rail-btn" data-tab="proxy" title="SOCKS5 Proxy Manager" onclick="switchTab('proxy', this)">
-      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-    </div>
-    <div class="rail-btn" data-tab="files" title="Shared Mods & Schematics" onclick="switchTab('files', this)">
-      <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-    </div>
-    <div class="rail-btn" data-tab="logs" title="Live Client Console & Logs" onclick="switchTab('logs', this)">
-      <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
-    </div>
-  </nav>
-
-  <!-- CENTER LIVE STAGE -->
-  <section class="stage">
-    <div class="stage-bar">
-      <div class="row" style="gap:10px;">
-        <span id="vpDot" class="pulse"></span>
-        <b id="vpBotName" style="color:#fff;">—</b>
-        <span id="vpMeta">Connecting...</span>
+<!-- =========================================================
+     VIEW 1: BULK FLEET MANAGER (10+ INSTANCES)
+     ========================================================= -->
+<section id="view-fleet" class="view-section active">
+  <div class="fleet-wrap">
+    <div class="kpi-strip">
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-lbl">Bots Online</div>
+          <div class="kpi-val" id="kpiOnline">0 / 0</div>
+        </div>
+        <span id="kpiOnlineDot" class="pulse on" style="width:11px;height:11px;"></span>
       </div>
-      <div class="row">
-        <button class="btn sm primary" id="btnPlayMode" onclick="enterPlayMode()" title="Lock mouse & sync all keyboard/mouse inputs like real Minecraft (Alt+P)">Play Mode (Lock Mouse)</button>
-        <select id="mouseSens" title="Mouse Sensitivity" style="width:auto;padding:4px 6px;font-size:11px;">
-          <option value="0.6">0.6x</option>
-          <option value="1.0" selected>1.0x</option>
-          <option value="1.5">1.5x</option>
-          <option value="2.2">2.2x</option>
-        </select>
-        <select id="streamFpsSelect" onchange="if(viewMode!=='novnc') reloadVnc()" title="Live Stream Target FPS" style="width:auto;padding:4px 6px;font-size:11px;">
-          <option value="30">30 FPS</option>
-          <option value="25">25 FPS</option>
-          <option value="20" selected>20 FPS</option>
-          <option value="15">15 FPS</option>
-        </select>
-        <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()" title="Cycle: Low-Latency WS Stream -> MJPEG -> noVNC">WS Live</button>
-        <button class="btn sm" onclick="reloadVnc()">Reload</button>
-        <button class="btn sm" id="btnToggleDock" onclick="toggleDock()">Full Screen</button>
-        <button class="btn sm" onclick="toggleFullScreen()">Browser FS</button>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-lbl">Total Fleet RAM</div>
+          <div class="kpi-val" id="kpiFleetRam">0.0 GB</div>
+        </div>
+        <span class="kpi-sub">JVM RSS</span>
       </div>
-    </div>
-    <div class="stage-body">
-      <img id="streamImg" alt="Live Bot Stream" style="display:none;" />
-      <canvas id="streamCanvas" width="640" height="360"></canvas>
-      <iframe id="vncFrame" src="about:blank" style="display:none;" allowfullscreen></iframe>
-      <div id="playCaptureLayer" tabindex="0"></div>
-      <div id="playHudBanner">
-        <span class="pulse on"></span>
-        <b>NATIVE PLAY MODE</b>
-        <span style="color:var(--muted);">Mouse + Keyboard Synced • Press <b style="color:#fff;">ESC</b> to unlock</span>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-lbl">Host Memory</div>
+          <div class="kpi-val" id="kpiSysRam">—</div>
+        </div>
+        <span class="kpi-sub">System</span>
       </div>
-      <div id="stageOverlay">
-        <div class="overlay-card">
-          <div class="row-between">
-            <b id="ovTitle" style="font-size:14px;">Minecraft Instance Status</b>
-            <div class="row">
-              <button class="btn sm green" onclick="activeBotPower('start')">Start</button>
-              <button class="btn sm" onclick="activeBotPower('restart')">Restart</button>
-              <button class="btn sm" onclick="dismissOverlay()">Show VNC</button>
-            </div>
-          </div>
-          <div id="ovSub" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
-          <div id="ovLog" class="overlay-log">Waiting for client stdout...</div>
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-lbl">Allowed Capacity</div>
+          <div class="kpi-val" id="kpiQuota">Unlimited</div>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- RIGHT INSPECTOR -->
-  <aside class="inspector">
-    <div class="inspector-head">
-      <span id="inspectorTitle">Bot Fleet</span>
-      <span id="inspectorSub" style="font-weight:500;text-transform:none;color:var(--dim);">Multi-Instance</span>
-    </div>
-
-    <!-- BOTS PANE -->
-    <div id="pane-bots" class="pane active">
-      <div class="card" style="border-color:rgba(99,102,241,0.55);background:linear-gradient(135deg,rgba(99,102,241,0.14),rgba(6,182,212,0.08));">
-        <div class="card-title">
-          <span style="color:#a5b4fc;">One-Click 2-Bot Auto-Build</span>
-          <span class="badge" style="background:rgba(16,185,129,0.18);color:#6ee7b7;">Skip Lava: OFF</span>
-        </div>
-        <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
-          Makes Leader host + <b>Auto-Align</b> + start building (Skip Lava OFF) and connects Worker automatically. Both bots must be in-game (no GUI open).
-        </div>
-        <div class="grid-2" style="margin-bottom:8px;">
-          <div class="field" style="margin-bottom:0;">
-            <label>Leader Bot</label>
-            <select id="ocLeaderSelect"></select>
-          </div>
-          <div class="field" style="margin-bottom:0;">
-            <label>Worker Bot</label>
-            <select id="ocWorkerSelect"></select>
-          </div>
-        </div>
-        <div class="row">
-          <button id="btnOneClickLaunch" class="btn primary" style="flex:1;" onclick="oneClickLaunch2Bot('start')">Auto-Align &amp; Start (Leader + Worker)</button>
-          <button class="btn sm danger" onclick="oneClickLaunch2Bot('stop')">Stop Both</button>
-        </div>
-        <div id="ocLaunchMsg" style="margin-top:6px;font-size:11px;font-family:var(--mono);color:var(--muted);"></div>
-      </div>
-      <div class="card" style="border-color:rgba(16,185,129,0.35);background:rgba(16,185,129,0.06);">
-        <div class="card-title">
-          <span style="color:#6ee7b7;">Overnight 2-Bot Local World</span>
-          <span id="ovLanBadge" style="font-size:10px;color:var(--muted);">127.0.0.1:25599</span>
-        </div>
-        <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">
-          Launches a local 1.21.11 superflat LAN world + auto-joins <b>MalikHu</b> (Leader) &amp; <b>biwi</b> (Worker) to build your schematic overnight.
-        </div>
-        <div class="row">
-          <button class="btn sm green" style="flex:1;" onclick="startOvernight2Bot()">Start 2-Bot Overnight Build</button>
-          <button class="btn sm danger" onclick="stopOvernight2Bot()">Stop LAN</button>
-        </div>
-        <div id="ovLanMsg" style="margin-top:6px;font-size:11px;font-family:var(--mono);color:var(--muted);"></div>
-        <div id="ovTelemetry" style="margin-top:6px;font-size:10.5px;font-family:var(--mono);color:var(--text);background:rgba(0,0,0,0.22);border:1px solid var(--border);border-radius:6px;padding:6px 8px;display:none;"></div>
-      </div>
-      <div class="card">
-        <div class="card-title"><span>Instances</span><span id="botCountLabel">0</span></div>
-        <div id="botsList" style="display:flex;flex-direction:column;gap:8px;"></div>
-      </div>
-
-      <div class="card" id="botFormCard">
-        <div class="card-title">
-          <span id="botFormTitle">Launch New Bot Instance</span>
-          <button class="btn sm" onclick="resetBotForm()">Clear</button>
-        </div>
-        <input type="hidden" id="bfEditId" value="" />
-        <div class="grid-2">
-          <div class="field">
-            <label>Account Mode</label>
-            <select id="bfAccMode" onchange="toggleAccFields()">
-              <option value="msa">Premium (Access Token)</option>
-              <option value="cracked">Cracked / Offline</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Username</label>
-            <input id="bfUser" type="text" placeholder="BotIGN" />
-          </div>
-        </div>
-        <div id="msaFields">
-          <div class="field">
-            <label>MSA Access Token (SSID)</label>
-            <div class="row">
-              <input id="bfToken" type="password" placeholder="Paste SSID / Access Token (blank on edit = keep)" />
-              <button class="btn sm primary" type="button" onclick="validateTokenField()" style="white-space:nowrap;">Check &amp; Fill</button>
-            </div>
-            <div id="bfTokenStatus" style="font-size:11px;font-family:var(--mono);color:var(--dim);min-height:14px;"></div>
-          </div>
-          <div class="field">
-            <label>UUID (auto-filled from token)</label>
-            <input id="bfUuid" type="text" placeholder="Auto-filled on Check & Fill or Save" />
-          </div>
-        </div>
-        <div class="grid-2">
-          <div class="field"><label>Server Host</label><input id="bfSrvHost" type="text" value="donutsmp.net" /></div>
-          <div class="field"><label>Port</label><input id="bfSrvPort" type="number" value="25565" /></div>
-        </div>
-        <div class="field">
-          <label>SOCKS5 Proxy (host:port:user:pass — optional)</label>
-          <input id="bfProxy" type="password" placeholder="Leave blank for Direct or keep saved" />
-        </div>
-        <div class="field">
-          <label>Supply Mode (Chests + /order vs Local /give)</label>
-          <select id="bfSupplyMode">
-            <option value="auto" selected>Auto (Remote = Real Chests + /order, Local = /give)</option>
-            <option value="real_order">Real Server: /home 1 Chests + /order (DonutSMP)</option>
-            <option value="real_chests">Real Server: /home 1 Chests Only (No /order, No /give)</option>
-            <option value="test_give">Test Server: /give + /clear (Local OP only)</option>
-          </select>
-        </div>
-        <div class="grid-3">
-          <div class="field">
-            <label>Role</label>
-            <select id="bfRole">
-              <option value="leader">Leader</option>
-              <option value="worker" selected>Worker</option>
-              <option value="">None</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>JVM RAM</label>
-            <select id="bfXmx">
-              <option value="1G">1 GB</option>
-              <option value="1536M">1.5 GB</option>
-              <option value="2G" selected>2 GB</option>
-              <option value="3G">3 GB</option>
-              <option value="4G">4 GB</option>
-              <option value="6G">6 GB</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Display / FPS / RD</label>
-            <select id="bfPerf">
-              <option value="60,3,640x360" selected>60 FPS • 640×360 • RD 3 (Fast)</option>
-              <option value="60,4,854x480">60 FPS • 854×480 • RD 4 (Balanced)</option>
-              <option value="60,4,1280x720">60 FPS • 1280×720 • RD 4 (HD)</option>
-              <option value="30,2,640x360">30 FPS • 640×360 • RD 2 (Low CPU)</option>
-            </select>
-          </div>
-        </div>
-        <button class="btn primary" style="width:100%;padding:9px;margin-top:4px;" onclick="submitBotForm()">Save &amp; Launch Bot</button>
-        <div id="bfMsg" style="margin-top:8px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
+        <span class="kpi-sub" id="kpiQuotaSub">Fleet Limit</span>
       </div>
     </div>
 
-    <!-- MOVE PANE -->
-    <div id="pane-move" class="pane">
-      <div class="card">
-        <div class="card-title">
-          <span>Movement</span>
-          <div class="row">
-            <button class="btn sm" id="btnKbdCapture" onclick="toggleKbdCapture()">KBD: OFF</button>
-            <button class="btn sm danger" onclick="moveAct({action:'release_all'})">Release</button>
-          </div>
-        </div>
-        <div class="dpad">
-          <div></div><button class="btn hold-key" data-key="w">W ↑</button><div></div>
-          <button class="btn hold-key" data-key="a">A ←</button>
-          <button class="btn hold-key" data-key="s">S ↓</button>
-          <button class="btn hold-key" data-key="d">D →</button>
-        </div>
-        <div class="grid-3" style="margin-top:9px;">
-          <button class="btn hold-key" data-key="space">Jump</button>
-          <button class="btn" id="btnSneak" onclick="toggleHold('shift', this)">Sneak</button>
-          <button class="btn" id="btnSprint" onclick="toggleHold('ctrl', this)">Sprint</button>
+    <div class="bulk-bar">
+      <div class="row" style="flex-wrap:wrap;gap:8px;">
+        <input id="fleetSearch" type="text" placeholder="Search bots (IGN, host, proxy)..." oninput="renderFleetGrid()" style="width:220px;padding:6px 10px;" />
+        <div class="filter-pills">
+          <button class="fpill active" data-filter="all" onclick="setFleetFilter('all', this)">All</button>
+          <button class="fpill" data-filter="online" onclick="setFleetFilter('online', this)">Online</button>
+          <button class="fpill" data-filter="offline" onclick="setFleetFilter('offline', this)">Offline</button>
+          <button class="fpill" data-filter="leader" onclick="setFleetFilter('leader', this)">Leader</button>
+          <button class="fpill" data-filter="worker" onclick="setFleetFilter('worker', this)">Worker</button>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-title">
-          <span>Camera Look</span>
-          <select id="lookStep" style="width:auto;padding:3px 7px;font-size:11px;">
-            <option value="45">Fine</option>
-            <option value="110" selected>Normal</option>
-            <option value="220">Fast</option>
-          </select>
-        </div>
-        <div class="dpad">
-          <div></div><button class="btn" onclick="look(0,-1)">Look ↑</button><div></div>
-          <button class="btn" onclick="look(-1,0)">Turn ←</button>
-          <button class="btn" onclick="look(0,1)">Look ↓</button>
-          <button class="btn" onclick="look(1,0)">Turn →</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title"><span>Actions &amp; Hotbar</span></div>
-        <div class="grid-3" style="margin-bottom:9px;">
-          <button class="btn" onclick="moveAct({action:'click',button:'left'})">Left Click</button>
-          <button class="btn" onclick="moveAct({action:'click',button:'right'})">Right Click</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'e'})">Inventory</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'esc'})">Esc</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'q'})">Drop</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'f'})">Offhand</button>
-        </div>
-        <div class="hotbar">
-          <button class="btn" onclick="moveAct({action:'tap',key:'1'})">1</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'2'})">2</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'3'})">3</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'4'})">4</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'5'})">5</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'6'})">6</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'7'})">7</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'8'})">8</button>
-          <button class="btn" onclick="moveAct({action:'tap',key:'9'})">9</button>
-        </div>
+      <div class="row" style="flex-wrap:wrap;gap:6px;">
+        <button class="btn sm" onclick="selectAllFiltered(true)">Select All</button>
+        <button class="btn sm" onclick="selectAllFiltered(false)">Clear</button>
+        <span id="selectedCountBadge" class="badge">0 selected</span>
+        <button class="btn sm green" onclick="bulkPower('start')">Start Selected</button>
+        <button class="btn sm" onclick="bulkPower('restart')">Restart Selected</button>
+        <button class="btn sm danger" onclick="bulkPower('stop')">Stop Selected</button>
       </div>
     </div>
 
-    <!-- COMMANDS PANE -->
-    <div id="pane-cmd" class="pane">
-      <div class="card">
-        <div class="card-title"><span>Saved Macro Buttons</span></div>
-        <div id="macroChips" class="chips" style="margin-bottom:8px;"></div>
-        <div class="row">
-          <input id="newMacroLabel" type="text" placeholder="Label" style="max-width:110px;" />
-          <input id="newMacroCmd" type="text" placeholder="/command" />
-          <button class="btn sm primary" onclick="addMacro()">Save</button>
-        </div>
-      </div>
-      <div id="cmdOutput" class="terminal">Ready. Built-ins: /ping, /session, /proxy, /status, /bots, /restart, /help — or any in-game /command.</div>
-      <div class="row">
-        <input id="cmdInput" type="text" placeholder="Type /ping, /home 1, or chat..." onkeydown="if(event.key==='Enter') sendCmdInput()" />
-        <button class="btn primary" onclick="sendCmdInput()">Send</button>
-      </div>
-      <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;">
-        <input id="forceIngame" type="checkbox" style="width:auto;" />
-        Force send straight to Minecraft chat (skip panel built-ins)
+    <div class="bulk-cmd-bar">
+      <span style="font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.05em;">Bulk Broadcast</span>
+      <input id="bulkCmdInput" type="text" placeholder="Send /home 1, /ping, or chat to all selected bots..." style="flex:1;min-width:220px;padding:6px 10px;" onkeydown="if(event.key==='Enter') sendBulkCommand()" />
+      <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;white-space:nowrap;">
+        <input id="bulkCmdIngame" type="checkbox" /> In-Game Chat
       </label>
+      <button class="btn sm primary" onclick="sendBulkCommand()">Broadcast to Selected</button>
     </div>
 
-    <!-- PROXY PANE -->
-    <div id="pane-proxy" class="pane">
-      <div class="card">
-        <div class="card-title"><span>SOCKS5 &amp; Target</span><span id="pxBotLabel">—</span></div>
-        <div class="field">
-          <label style="display:flex;align-items:center;gap:8px;color:var(--text);">
-            <input id="pxEnabled" type="checkbox" style="width:auto;" />
-            Route this bot through SOCKS5 Proxy
-          </label>
-        </div>
-        <div class="field">
-          <label>Quick Paste (host:port:user:pass)</label>
-          <input id="pxString" type="password" placeholder="host:port:user:pass" />
-        </div>
-        <div class="grid-2">
-          <div class="field"><label>Proxy Host</label><input id="pxHost" type="text" /></div>
-          <div class="field"><label>Proxy Port</label><input id="pxPort" type="number" /></div>
-        </div>
-        <div class="field"><label>Proxy Username</label><input id="pxUser" type="text" /></div>
-        <div class="grid-2">
-          <div class="field"><label>Server Host</label><input id="srvHost" type="text" /></div>
-          <div class="field"><label>Port</label><input id="srvPort" type="number" /></div>
-        </div>
-        <div class="row" style="margin-top:6px;">
-          <button class="btn" onclick="testProxy()">Test &amp; Ping</button>
-          <button class="btn primary" onclick="saveProxy(false)">Save</button>
-          <button class="btn green" onclick="saveProxy(true)">Save &amp; Reconnect</button>
-        </div>
-        <div id="proxyMsg" style="margin-top:9px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
-      </div>
-    </div>
+    <div id="fleetGrid" class="fleet-grid"></div>
+  </div>
+</section>
 
-    <!-- FILES PANE -->
-    <div id="pane-files" class="pane">
-      <div class="card">
-        <div class="card-title"><span>Upload Shared Mods &amp; Schematics</span></div>
-        <div class="field">
-          <select id="uploadKind">
-            <option value="mods">mods/ (.jar — Fabric Mods)</option>
-            <option value="schematics">schematics/ (.litematic, .schem)</option>
+<!-- =========================================================
+     VIEW 2: LIVE STUDIO (SINGLE STREAM + FULL INSPECTOR)
+     ========================================================= -->
+<section id="view-studio" class="view-section">
+  <div class="studio-bar">
+    <div id="botStrip" class="bot-switcher"></div>
+    <div class="hud-group">
+      <span class="hud-pill">Proxy <b id="pillProxy">—</b></span>
+      <button class="btn sm green" onclick="activeBotPower('start')">Start</button>
+      <button class="btn sm" onclick="activeBotPower('restart')">Restart</button>
+      <button class="btn sm danger" onclick="activeBotPower('stop')">Stop</button>
+    </div>
+  </div>
+
+  <div class="shell" id="studioShell">
+    <!-- CENTER LIVE STAGE -->
+    <section class="stage">
+      <div class="stage-bar">
+        <div class="row" style="gap:9px;min-width:0;">
+          <span id="vpDot" class="pulse"></span>
+          <b id="vpBotName" style="color:#fff;white-space:nowrap;">—</b>
+          <span id="vpMeta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Select a bot</span>
+        </div>
+        <div class="row" style="flex-wrap:wrap;justify-content:flex-end;">
+          <button class="btn sm primary" id="btnPlayMode" onclick="enterPlayMode()" title="Lock mouse & sync all keyboard/mouse inputs (Alt+P)">Play Mode</button>
+          <select id="mouseSens" title="Mouse Sensitivity" style="width:auto;padding:4px 6px;font-size:11px;">
+            <option value="0.6">0.6x</option>
+            <option value="1.0" selected>1.0x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2.2">2.2x</option>
           </select>
+          <select id="streamFpsSelect" onchange="if(viewMode!=='novnc') reloadVnc()" title="Stream FPS" style="width:auto;padding:4px 6px;font-size:11px;">
+            <option value="30">30 FPS</option>
+            <option value="20" selected>20 FPS</option>
+            <option value="15">15 FPS</option>
+            <option value="10">10 FPS (Eco)</option>
+          </select>
+          <button class="btn sm green" id="btnViewMode" onclick="toggleViewMode()">WS Live</button>
+          <button class="btn sm" onclick="reloadVnc()">Reload</button>
+          <button class="btn sm" id="btnToggleDock" onclick="toggleDock()">Expand</button>
+          <button class="btn sm" onclick="toggleFullScreen()">Fullscreen</button>
         </div>
-        <div class="dropzone" onclick="document.getElementById('uploadFile').click()">
-          <div style="font-size:12.5px;font-weight:600;">Click to choose .jar or .litematic</div>
-          <div id="chosenName" style="font-size:11px;color:var(--muted);margin-top:4px;">Shared automatically across all bot instances</div>
-          <input id="uploadFile" type="file" accept=".jar,.litematic,.schem,.schematic,.nbt" style="display:none;" onchange="document.getElementById('chosenName').textContent = this.files[0]?.name || 'No file chosen'" />
-        </div>
-        <div class="row" style="margin-top:10px;">
-          <button class="btn primary" style="flex:1;" onclick="uploadManagedFile()">Upload Now</button>
-          <button class="btn" onclick="loadFiles()">Refresh</button>
-        </div>
-        <div id="uploadTrack" class="progress-track"><div id="uploadBar" class="progress-bar"></div></div>
-        <div id="uploadMsg" style="margin-top:8px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
       </div>
-      <div class="card">
-        <div class="card-title"><span>Installed Mods</span></div>
-        <div id="modsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
-      </div>
-      <div class="card">
-        <div class="card-title"><span>Schematics</span></div>
-        <div id="schematicsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
-      </div>
-    </div>
 
-    <!-- LOGS PANE -->
-    <div id="pane-logs" class="pane">
-      <div class="row-between">
-        <select id="logSource" onchange="fetchLogs()" style="width:auto;">
-          <option value="all" selected>Live Console (All)</option>
-          <option value="stdout">JVM stdout.log</option>
-          <option value="latest">Minecraft latest.log</option>
-          <option value="chat">In-Game Chat Only</option>
-          <option value="placement">AutoBuilder Forensic</option>
-        </select>
-        <div class="row">
-          <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:4px;">
-            <input id="autoLogs" type="checkbox" checked style="width:auto;" /> Live
-          </label>
-          <button class="btn sm" onclick="fetchLogs()">Refresh</button>
+      <div class="stage-body">
+        <img id="streamImg" alt="Live Bot Stream" style="display:none;" />
+        <canvas id="streamCanvas" width="640" height="360"></canvas>
+        <iframe id="vncFrame" src="about:blank" style="display:none;" allowfullscreen></iframe>
+        <div id="playCaptureLayer" tabindex="0"></div>
+        <div id="playHudBanner">
+          <span class="pulse on"></span>
+          <b>NATIVE PLAY MODE</b>
+          <span style="color:var(--muted);">Mouse + Keyboard Synced • Press <b style="color:#fff;">ESC</b> to unlock</span>
+        </div>
+        <div id="stageOverlay">
+          <div class="overlay-card">
+            <div class="row-between">
+              <b id="ovTitle" style="font-size:14px;">Instance Status</b>
+              <div class="row">
+                <button class="btn sm green" onclick="activeBotPower('start')">Start</button>
+                <button class="btn sm" onclick="activeBotPower('restart')">Restart</button>
+                <button class="btn sm" onclick="dismissOverlay()">Show Stream</button>
+              </div>
+            </div>
+            <div id="ovSub" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+            <div id="ovLog" class="overlay-log">Waiting for instance...</div>
+          </div>
         </div>
       </div>
-      <div id="logBox" class="terminal" style="flex:1;max-height:none;">Loading live console...</div>
-    </div>
-  </aside>
-</div>
+    </section>
+
+    <!-- RIGHT INSPECTOR -->
+    <aside class="inspector">
+      <div class="inspector-tabs" id="inspectorTabs">
+        <button class="itab active" data-tab="move" onclick="switchTab('move', this)">
+          <svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg>
+          <span>Controls</span>
+        </button>
+        <button class="itab" data-tab="cmd" onclick="switchTab('cmd', this)">
+          <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          <span>Terminal</span>
+        </button>
+        <button class="itab" data-tab="build" onclick="switchTab('build', this)">
+          <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          <span>Auto-Build</span>
+        </button>
+        <button class="itab" data-tab="proxy" onclick="switchTab('proxy', this)">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>Proxy</span>
+        </button>
+        <button class="itab" id="tabBtnFiles" data-tab="files" onclick="switchTab('files', this)">
+          <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>Vault</span>
+        </button>
+        <button class="itab" id="tabBtnLogs" data-tab="logs" onclick="switchTab('logs', this)">
+          <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
+          <span>Logs</span>
+        </button>
+      </div>
+
+      <!-- MOVE PANE -->
+      <div id="pane-move" class="pane active">
+        <div class="card">
+          <div class="card-title">
+            <span>Movement</span>
+            <div class="row">
+              <button class="btn sm" id="btnKbdCapture" onclick="toggleKbdCapture()">KBD: OFF</button>
+              <button class="btn sm danger" onclick="moveAct({action:'release_all'})">Release</button>
+            </div>
+          </div>
+          <div class="dpad">
+            <div></div><button class="btn hold-key" data-key="w">W ↑</button><div></div>
+            <button class="btn hold-key" data-key="a">A ←</button>
+            <button class="btn hold-key" data-key="s">S ↓</button>
+            <button class="btn hold-key" data-key="d">D →</button>
+          </div>
+          <div class="grid-3" style="margin-top:9px;">
+            <button class="btn hold-key" data-key="space">Jump</button>
+            <button class="btn" id="btnSneak" onclick="toggleHold('shift', this)">Sneak</button>
+            <button class="btn" id="btnSprint" onclick="toggleHold('ctrl', this)">Sprint</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>Camera Look</span>
+            <select id="lookStep" style="width:auto;padding:3px 7px;font-size:11px;">
+              <option value="45">Fine</option>
+              <option value="110" selected>Normal</option>
+              <option value="220">Fast</option>
+            </select>
+          </div>
+          <div class="dpad">
+            <div></div><button class="btn" onclick="look(0,-1)">Look ↑</button><div></div>
+            <button class="btn" onclick="look(-1,0)">Turn ←</button>
+            <button class="btn" onclick="look(0,1)">Look ↓</button>
+            <button class="btn" onclick="look(1,0)">Turn →</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>Actions &amp; Hotbar</span></div>
+          <div class="grid-3" style="margin-bottom:9px;">
+            <button class="btn" onclick="moveAct({action:'click',button:'left'})">Left Click</button>
+            <button class="btn" onclick="moveAct({action:'click',button:'right'})">Right Click</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'e'})">Inventory</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'esc'})">Esc</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'q'})">Drop</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'f'})">Offhand</button>
+          </div>
+          <div class="hotbar">
+            <button class="btn" onclick="moveAct({action:'tap',key:'1'})">1</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'2'})">2</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'3'})">3</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'4'})">4</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'5'})">5</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'6'})">6</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'7'})">7</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'8'})">8</button>
+            <button class="btn" onclick="moveAct({action:'tap',key:'9'})">9</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- COMMANDS PANE -->
+      <div id="pane-cmd" class="pane">
+        <div class="card">
+          <div class="card-title"><span>Saved Macro Buttons</span></div>
+          <div id="macroChips" class="chips" style="margin-bottom:8px;"></div>
+          <div class="row">
+            <input id="newMacroLabel" type="text" placeholder="Label" style="max-width:110px;" />
+            <input id="newMacroCmd" type="text" placeholder="/command" />
+            <button class="btn sm primary" onclick="addMacro()">Save</button>
+          </div>
+        </div>
+        <div id="cmdOutput" class="terminal">Ready. Built-ins: /ping, /session, /proxy, /status, /bots, /restart, /help — or any in-game /command.</div>
+        <div class="row">
+          <input id="cmdInput" type="text" placeholder="Type /ping, /home 1, or chat..." onkeydown="if(event.key==='Enter') sendCmdInput()" />
+          <button class="btn primary" onclick="sendCmdInput()">Send</button>
+        </div>
+        <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input id="forceIngame" type="checkbox" style="width:auto;" />
+          Force send straight to Minecraft chat
+        </label>
+      </div>
+
+      <!-- AUTO-BUILD PANE -->
+      <div id="pane-build" class="pane">
+        <div class="card featured">
+          <div class="card-title">
+            <span style="color:#c7d2fe;">One-Click 2-Bot Auto-Build</span>
+            <span class="badge ok">Skip Lava: OFF</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-2);line-height:1.5;margin-bottom:10px;">
+            Makes Leader host + <b>Auto-Align</b> + start building and connects Worker automatically. Both bots must be in-game.
+          </div>
+          <div class="grid-2" style="margin-bottom:10px;">
+            <div class="field" style="margin-bottom:0;">
+              <label>Leader Bot</label>
+              <select id="ocLeaderSelect"></select>
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>Worker Bot</label>
+              <select id="ocWorkerSelect"></select>
+            </div>
+          </div>
+          <div class="row">
+            <button id="btnOneClickLaunch" class="btn primary" style="flex:1;" onclick="oneClickLaunch2Bot('start')">Auto-Align &amp; Start</button>
+            <button class="btn sm danger" onclick="oneClickLaunch2Bot('stop')">Stop Both</button>
+          </div>
+          <div id="ocLaunchMsg" style="margin-top:7px;font-size:11px;font-family:var(--mono);color:var(--muted);"></div>
+        </div>
+
+        <div class="card emerald" id="overnightCard">
+          <div class="card-title">
+            <span style="color:#6ee7b7;">Overnight 2-Bot Local World</span>
+            <span id="ovLanBadge" style="font-size:10px;font-family:var(--mono);color:var(--muted);">127.0.0.1:25599</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-2);line-height:1.5;margin-bottom:10px;">
+            Launches a local 1.21.11 superflat LAN world and auto-joins Leader &amp; Worker overnight.
+          </div>
+          <div class="row">
+            <button class="btn sm green" style="flex:1;" onclick="startOvernight2Bot()">Start Overnight Build</button>
+            <button class="btn sm danger" onclick="stopOvernight2Bot()">Stop LAN</button>
+          </div>
+          <div id="ovLanMsg" style="margin-top:7px;font-size:11px;font-family:var(--mono);color:var(--muted);"></div>
+          <div id="ovTelemetry" style="margin-top:7px;font-size:10.5px;font-family:var(--mono);color:var(--text);background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:7px;padding:7px 9px;display:none;"></div>
+        </div>
+      </div>
+
+      <!-- PROXY PANE -->
+      <div id="pane-proxy" class="pane">
+        <div class="card">
+          <div class="card-title"><span>SOCKS5 &amp; Target</span><span id="pxBotLabel" class="badge">—</span></div>
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+              <input id="pxEnabled" type="checkbox" style="width:auto;" />
+              Route this bot through SOCKS5 Proxy
+            </label>
+          </div>
+          <div class="field">
+            <label>Quick Paste (host:port:user:pass)</label>
+            <input id="pxString" type="password" placeholder="host:port:user:pass" />
+          </div>
+          <div class="grid-2">
+            <div class="field"><label>Proxy Host</label><input id="pxHost" type="text" /></div>
+            <div class="field"><label>Proxy Port</label><input id="pxPort" type="number" /></div>
+          </div>
+          <div class="field"><label>Proxy Username</label><input id="pxUser" type="text" /></div>
+          <div class="grid-2">
+            <div class="field"><label>Server Host</label><input id="srvHost" type="text" /></div>
+            <div class="field"><label>Port</label><input id="srvPort" type="number" /></div>
+          </div>
+          <div class="row" style="margin-top:6px;">
+            <button class="btn" onclick="testProxy()">Test &amp; Ping</button>
+            <button class="btn primary" onclick="saveProxy(false)">Save</button>
+            <button class="btn green" onclick="saveProxy(true)">Save &amp; Reconnect</button>
+          </div>
+          <div id="proxyMsg" style="margin-top:9px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
+        </div>
+      </div>
+
+      <!-- VAULT PANE (ADMIN ONLY) -->
+      <div id="pane-files" class="pane">
+        <div class="card">
+          <div class="card-title"><span>Upload Shared Mods &amp; Schematics</span></div>
+          <div class="field">
+            <select id="uploadKind">
+              <option value="mods">mods/ (.jar — Fabric Mods)</option>
+              <option value="schematics">schematics/ (.litematic, .schem)</option>
+            </select>
+          </div>
+          <div class="dropzone" id="fileDropzone" onclick="document.getElementById('uploadFile').click()">
+            <div style="font-size:12.5px;font-weight:600;color:#fff;">Drop or click to choose .jar or .litematic</div>
+            <div id="chosenName" style="font-size:11px;color:var(--muted);margin-top:4px;">Shared across all instances (hidden from shared user)</div>
+            <input id="uploadFile" type="file" accept=".jar,.litematic,.schem,.schematic,.nbt" style="display:none;" onchange="document.getElementById('chosenName').textContent = this.files[0]?.name || 'No file chosen'" />
+          </div>
+          <div class="row" style="margin-top:10px;">
+            <button class="btn primary" style="flex:1;" onclick="uploadManagedFile()">Upload Now</button>
+            <button class="btn" onclick="loadFiles()">Refresh</button>
+          </div>
+          <div id="uploadTrack" class="progress-track"><div id="uploadBar" class="progress-bar"></div></div>
+          <div id="uploadMsg" style="margin-top:8px;font-size:11.5px;font-family:var(--mono);color:var(--muted);"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Installed Mods</span></div>
+          <div id="modsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span>Schematics</span></div>
+          <div id="schematicsList" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+        </div>
+      </div>
+
+      <!-- LOGS PANE -->
+      <div id="pane-logs" class="pane">
+        <div class="row-between">
+          <select id="logSource" onchange="fetchLogs()" style="width:auto;">
+            <option value="all" selected>Live Console (All)</option>
+            <option value="stdout">JVM stdout.log</option>
+            <option value="latest">Minecraft latest.log</option>
+            <option value="chat">In-Game Chat Only</option>
+            <option value="placement">AutoBuilder Forensic</option>
+          </select>
+          <div class="row">
+            <label style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer;">
+              <input id="autoLogs" type="checkbox" checked style="width:auto;" /> Live
+            </label>
+            <button class="btn sm" onclick="fetchLogs()">Refresh</button>
+          </div>
+        </div>
+        <div id="logBox" class="terminal" style="flex:1;max-height:none;">Loading live console...</div>
+      </div>
+    </aside>
+  </div>
+</section>
 
 <script>
+// =========================================================
+// CORE STATE (OPTIMIZED FOR 10+ CONCURRENT INSTANCES)
+// =========================================================
 let bots = [];
 let activeBotId = null;
+let selectedIds = new Set();
+let fleetFilter = 'all';
 let macros = [];
 let kbdCapture = false;
 let overlayDismissed = false;
+let currentView = 'fleet';
+let addMode = 'single';
+let demoMode = false;
+let panelBooted = false;
+let userRole = null; // 'admin' | 'client' | null
+let accessState = { max_instances: 10, current_instances: 0, allow_logs: false, allow_overnight: false };
+let brandClicks = 0;
+let brandClickTimer = null;
+let demoAccessCfg = { client_enabled: true, client_password_set: true, client_max_instances: 10, client_session_version: 1, client_allow_logs: false, client_allow_overnight: false };
 const heldToggles = { shift: false, ctrl: false };
-const tabTitles = {
-  bots: ['Bot Fleet', 'Multi-Instance'],
-  move: ['Live Controls', 'WASD & Camera'],
-  cmd: ['Terminal & Macros', 'Custom Commands'],
-  proxy: ['Proxy Manager', 'SOCKS5 Tunnel'],
-  files: ['Shared Files', 'Mods & Schematics'],
-  logs: ['Live Console', 'Client Logs'],
-};
 
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function showToast(msg, type = 'info') {
+  const stack = document.getElementById('toastStack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + (type === 'ok' ? 'ok' : type === 'err' ? 'err' : '');
+  const dot = type === 'ok' ? 'var(--emerald)' : type === 'err' ? 'var(--rose)' : 'var(--cyan)';
+  el.innerHTML = `<span style="width:8px;height:8px;border-radius:50%;background:${dot};flex-shrink:0;"></span><span>${escapeHtml(msg)}</span>`;
+  stack.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.2s ease';
+    setTimeout(() => el.remove(), 220);
+  }, 2800);
+}
+
+// =========================================================
+// NAVIGATION & VIEW SWITCHING
+// =========================================================
+function updateNavPill() {
+  const activeBtn = document.querySelector(`.nav-tab[data-view="${currentView}"]`);
+  const pill = document.getElementById('navPillBg');
+  const nav = document.getElementById('mainNavTabs');
+  if (!activeBtn || !pill || !nav) return;
+  const navRect = nav.getBoundingClientRect();
+  const btnRect = activeBtn.getBoundingClientRect();
+  pill.style.width = btnRect.width + 'px';
+  pill.style.transform = `translateX(${btnRect.left - navRect.left - 3}px)`;
+}
+
+function switchView(view) {
+  currentView = view;
+  document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('.view-section').forEach(s => s.classList.toggle('active', s.id === 'view-' + view));
+  requestAnimationFrame(updateNavPill);
+  if (view === 'studio') {
+    if (activeBotId && !demoMode) reloadVnc();
+    if (demoMode) drawDemoCanvas();
+  } else {
+    // Strictly tear down video stream when on Fleet Grid -> ZERO background lag!
+    closeVideoWs();
+    stopMjpegImg();
+    renderFleetGrid();
+  }
+}
+
+// =========================================================
+// ROLE LOCKDOWN & HIDDEN ADMIN PANEL (Ctrl+Shift+A / 3x Logo Click)
+// =========================================================
+function isAdminRole() { return userRole === 'admin'; }
+
+function applyRolePermissions() {
+  const admin = isAdminRole();
+  const tabFiles = document.getElementById('tabBtnFiles');
+  const paneFiles = document.getElementById('pane-files');
+  const tabLogs = document.getElementById('tabBtnLogs');
+  const paneLogs = document.getElementById('pane-logs');
+  const ovCard = document.getElementById('overnightCard');
+  const quotaPill = document.getElementById('clientQuotaPill');
+  const btnNew = document.getElementById('btnNewInstance');
+  const logSel = document.getElementById('logSource');
+  const kpiQuota = document.getElementById('kpiQuota');
+  const kpiQuotaSub = document.getElementById('kpiQuotaSub');
+
+  if (tabFiles) tabFiles.classList.toggle('hidden-by-role', !admin);
+  if (paneFiles && !admin) paneFiles.classList.remove('active');
+
+  const allowOv = admin || !!accessState.allow_overnight;
+  if (ovCard) ovCard.classList.toggle('hidden-by-role', !allowOv);
+
+  const allowLogs = admin || !!accessState.allow_logs;
+  if (tabLogs) tabLogs.classList.toggle('hidden-by-role', !allowLogs);
+  if (paneLogs && !allowLogs) paneLogs.classList.remove('active');
+  if (logSel) {
+    [...logSel.options].forEach(o => { o.hidden = (!admin && o.value !== 'chat'); o.disabled = (!admin && o.value !== 'chat'); });
+    if (!admin) logSel.value = 'chat';
+  }
+
+  const itabs = document.getElementById('inspectorTabs');
+  if (itabs) {
+    const vis = [...itabs.querySelectorAll('.itab')].filter(b => !b.classList.contains('hidden-by-role')).length;
+    itabs.style.gridTemplateColumns = `repeat(${Math.max(1, vis)}, 1fr)`;
+  }
+  const activeTab = document.querySelector('.itab.active');
+  if (!activeTab || activeTab.classList.contains('hidden-by-role')) switchTab('move');
+
+  if (!admin && accessState.max_instances !== null && accessState.max_instances !== undefined) {
+    const maxI = Number(accessState.max_instances);
+    const curI = bots.length;
+    const atLimit = curI >= maxI;
+    if (quotaPill) {
+      quotaPill.classList.remove('hidden-by-role');
+      quotaPill.classList.toggle('full', atLimit);
+      quotaPill.textContent = `${curI} / ${maxI} Slots`;
+    }
+    if (kpiQuota) kpiQuota.textContent = `${curI} / ${maxI}`;
+    if (kpiQuotaSub) kpiQuotaSub.textContent = atLimit ? 'Limit Reached' : 'Allowed Slots';
+    if (btnNew) btnNew.disabled = atLimit;
+  } else {
+    if (quotaPill) quotaPill.classList.add('hidden-by-role');
+    if (kpiQuota) kpiQuota.textContent = 'Unlimited';
+    if (kpiQuotaSub) kpiQuotaSub.textContent = 'Admin Access';
+    if (btnNew) btnNew.disabled = false;
+  }
+}
+
+function handleBrandClick() {
+  brandClicks++;
+  clearTimeout(brandClickTimer);
+  if (brandClicks >= 3) {
+    brandClicks = 0;
+    openAdminModal();
+    return;
+  }
+  brandClickTimer = setTimeout(() => { brandClicks = 0; }, 450);
+}
+
+function stepAdminQuota(delta) {
+  const inp = document.getElementById('admMaxInstances');
+  if (!inp) return;
+  inp.value = Math.max(0, Math.min(20, (parseInt(inp.value || '0', 10) || 0) + delta));
+}
+
+async function openAdminModal() {
+  const modal = document.getElementById('adminModal');
+  const loginView = document.getElementById('adminLoginView');
+  const ctrlView = document.getElementById('adminControlView');
+  const err = document.getElementById('admLoginErr');
+  const msg = document.getElementById('admMsg');
+  if (err) err.textContent = '';
+  if (msg) msg.textContent = '';
+
+  modal.classList.add('show');
+  if (!isAdminRole()) {
+    loginView.style.display = 'block';
+    ctrlView.style.display = 'none';
+    document.getElementById('admLoginEmail').focus();
+    return;
+  }
+  loginView.style.display = 'none';
+  ctrlView.style.display = 'block';
+  document.getElementById('admDemoBar').style.display = demoMode ? 'block' : 'none';
+
+  if (demoMode) {
+    populateAdminForm(demoAccessCfg, { current_instances: bots.length });
+    return;
+  }
+  try {
+    const res = await api('/api/admin/access');
+    if (res.ok && res.config) populateAdminForm(res.config, res.stats || {});
+  } catch (_) {
+    if (msg) { msg.style.color = 'var(--rose)'; msg.textContent = 'Failed to load access config.'; }
+  }
+}
+
+function closeAdminModal() {
+  document.getElementById('adminModal').classList.remove('show');
+}
+
+async function doAdminLogin() {
+  const email = document.getElementById('admLoginEmail').value.trim();
+  const password = document.getElementById('admLoginPass').value;
+  const err = document.getElementById('admLoginErr');
+  err.textContent = '';
+
+  if (demoMode) {
+    if (email.toLowerCase() === 'saimmajeed2010@gmail.com' && password === 'Mine123@') {
+      userRole = 'admin';
+      accessState = { max_instances: null, current_instances: bots.length, allow_logs: true, allow_overnight: true };
+      document.getElementById('loginGate').classList.remove('show');
+      document.getElementById('btnLogout').style.display = 'inline-flex';
+      document.getElementById('btnLogout').textContent = 'Sign Out';
+      applyRolePermissions();
+      openAdminModal();
+      showToast('Admin authenticated (Preview)', 'ok');
+      return;
+    }
+    err.textContent = 'Invalid admin email or password';
+    return;
+  }
+
+  try {
+    const res = await fetch('/api/admin/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    const data = await res.json();
+    if (data.ok) {
+      userRole = 'admin';
+      accessState = { max_instances: null, current_instances: bots.length, allow_logs: true, allow_overnight: true };
+      document.getElementById('loginGate').classList.remove('show');
+      document.getElementById('btnLogout').style.display = 'inline-flex';
+      applyRolePermissions();
+      if (!panelBooted) await bootPanel();
+      else { loadFiles(); refreshBots(false); }
+      openAdminModal();
+      showToast('Signed in as Admin', 'ok');
+    } else {
+      err.textContent = data.error || 'Invalid credentials';
+      const card = document.getElementById('adminModalCard');
+      card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+    }
+  } catch (e) {
+    err.textContent = 'Connection error';
+  }
+}
+
+function populateAdminForm(cfg, stats) {
+  document.getElementById('admClientEnabled').checked = !!cfg.client_enabled;
+  document.getElementById('admMaxInstances').value = Number(cfg.client_max_instances ?? 10);
+  document.getElementById('admClientPass').value = '';
+  document.getElementById('admAllowLogs').checked = !!cfg.client_allow_logs;
+  document.getElementById('admAllowOvernight').checked = !!cfg.client_allow_overnight;
+  const pwBadge = document.getElementById('admPwBadge');
+  if (pwBadge) {
+    pwBadge.textContent = cfg.client_password_set ? 'Password Set' : 'Not Set';
+    pwBadge.className = 'badge ' + (cfg.client_password_set ? 'ok' : 'err');
+  }
+  const qInfo = document.getElementById('admQuotaInfo');
+  if (qInfo) qInfo.textContent = `${stats.current_instances ?? bots.length} total instances • Session v${cfg.client_session_version || 1}`;
+}
+
+async function saveAdminAccess() {
+  if (!isAdminRole()) return;
+  const msg = document.getElementById('admMsg');
+  const payload = {
+    client_enabled: document.getElementById('admClientEnabled').checked,
+    client_max_instances: Math.max(0, Math.min(20, parseInt(document.getElementById('admMaxInstances').value || '10', 10))),
+    client_allow_logs: document.getElementById('admAllowLogs').checked,
+    client_allow_overnight: document.getElementById('admAllowOvernight').checked,
+  };
+  const newPw = document.getElementById('admClientPass').value.trim();
+  if (newPw) payload.client_password = newPw;
+
+  if (demoMode) {
+    Object.assign(demoAccessCfg, payload);
+    if (newPw) demoAccessCfg.client_password_set = true;
+    msg.style.color = 'var(--emerald)';
+    msg.textContent = 'Preview rules saved.';
+    showToast('Access rules saved', 'ok');
+    return;
+  }
+  msg.style.color = 'var(--muted)'; msg.textContent = 'Saving...';
+  const res = await api('/api/admin/access', { method: 'POST', body: JSON.stringify(payload) });
+  if (res.ok) {
+    populateAdminForm(res.config, { current_instances: bots.length });
+    msg.style.color = 'var(--emerald)';
+    msg.textContent = 'Saved! Limits & asset locks enforced server-side.';
+    showToast('Access rules updated', 'ok');
+  } else {
+    msg.style.color = 'var(--rose)'; msg.textContent = res.error || 'Save failed';
+  }
+}
+
+async function revokeClientSession() {
+  if (!isAdminRole()) return;
+  const msg = document.getElementById('admMsg');
+  if (demoMode) { demoAccessCfg.client_session_version++; msg.style.color = 'var(--emerald)'; msg.textContent = 'Preview: Shared user kicked.'; return; }
+  const res = await api('/api/admin/revoke-client', { method: 'POST', body: '{}' });
+  if (res.ok) {
+    msg.style.color = 'var(--emerald)';
+    msg.textContent = `Shared user session invalidated (v${res.client_session_version}).`;
+    showToast('Shared user kicked', 'ok');
+  }
+}
+
+function toggleDemoRole() {
+  if (!demoMode) return;
+  closeAdminModal();
+  if (userRole === 'admin') {
+    userRole = 'client';
+    accessState = {
+      max_instances: demoAccessCfg.client_max_instances,
+      current_instances: bots.length,
+      allow_logs: demoAccessCfg.client_allow_logs,
+      allow_overnight: demoAccessCfg.client_allow_overnight,
+    };
+    document.getElementById('btnLogout').style.display = 'inline-flex';
+    document.getElementById('btnLogout').textContent = 'Back to Admin';
+    applyRolePermissions();
+    showToast('Shared User View: JARs, Schematics & Admin hidden', 'info');
+  } else {
+    userRole = 'admin';
+    accessState = { max_instances: null, current_instances: bots.length, allow_logs: true, allow_overnight: true };
+    document.getElementById('btnLogout').style.display = 'none';
+    applyRolePermissions();
+    showToast('Admin View restored', 'ok');
+  }
+}
+
+window.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.shiftKey && e.code === 'KeyA') {
+    e.preventDefault();
+    const modal = document.getElementById('adminModal');
+    if (modal.classList.contains('show')) closeAdminModal();
+    else openAdminModal();
+  }
+});
+
+// =========================================================
+// API & AUTH BOOTSTRAP
+// =========================================================
 async function api(path, opts = {}) {
   const res = await fetch(path, {
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
@@ -840,14 +1499,100 @@ async function api(path, opts = {}) {
 }
 
 async function init() {
+  requestAnimationFrame(updateNavPill);
+  window.addEventListener('resize', updateNavPill);
   try {
-    const auth = await fetch('/api/auth-status').then(r => r.json());
-    if (auth.auth_required && !auth.authenticated) {
+    const res = await fetch('/api/auth-status');
+    if (!res.ok) throw new Error('Offline');
+    const auth = await res.json();
+    if (!auth.authenticated) {
       document.getElementById('loginGate').classList.add('show');
       return;
     }
+    userRole = auth.role || 'client';
+    accessState = {
+      max_instances: auth.max_instances ?? null,
+      current_instances: auth.current_instances ?? 0,
+      allow_logs: !!auth.allow_logs,
+      allow_overnight: !!auth.allow_overnight,
+    };
+    document.getElementById('btnLogout').style.display = 'inline-flex';
+    applyRolePermissions();
     bootPanel();
-  } catch (e) { console.error(e); }
+  } catch (_) {
+    enableDemoPreview();
+  }
+}
+
+function enableDemoPreview() {
+  demoMode = true;
+  userRole = 'admin';
+  accessState = { max_instances: null, current_instances: 10, allow_logs: true, allow_overnight: true };
+  bots = Array.from({ length: 10 }, (_, i) => {
+    const n = String(i + 1).padStart(2, '0');
+    const online = i < 8;
+    return {
+      id: `bot-${n}`,
+      username: `Builder_${n}`,
+      account_mode: i < 8 ? 'msa' : 'cracked',
+      role: i === 0 ? 'leader' : 'worker',
+      mc_running: online,
+      running: online,
+      rss_mb: online ? 1180 + (i * 45) : 0,
+      display: `:${10 + i}`,
+      jvm_xmx: '1536M',
+      max_fps: 30,
+      render_distance: 2,
+      resolution: '640x360',
+      supply_mode: 'auto',
+      session_status: { state: online ? 'valid' : '' },
+      last_ping: { ok: online, ping_ms: 24 + i * 2 },
+      proxy: { enabled: i % 2 === 0, proxy_host: `p${i + 1}.proxy.net`, proxy_port: 1080, server_host: 'donutsmp.net', server_port: 25565 },
+    };
+  });
+  activeBotId = bots[0].id;
+  document.getElementById('pillMem').textContent = '11.4/16.0 GB';
+  document.getElementById('kpiSysRam').textContent = '11.4 / 16.0 GB';
+  macros = [
+    { label: 'Ping', command: '/ping' },
+    { label: 'Home 1', command: '/home 1' },
+    { label: 'Status', command: '/status' },
+  ];
+  renderMacros();
+  renderFileList('mods', [
+    { name: 'sodium-fabric-0.8.15+mc1.21.11.jar', size_bytes: 1915377 },
+    { name: 'lithium-fabric-0.21.4+mc1.21.11.jar', size_bytes: 900462 },
+  ], 'modsList');
+  renderFileList('schematics', [
+    { name: '64_Module_MegaFarm.litematic', size_bytes: 425520 },
+  ], 'schematicsList');
+  applyRolePermissions();
+  updateFleetKpis();
+  renderFleetGrid();
+  renderTopStrip();
+  updateActiveHeader();
+  drawDemoCanvas();
+}
+
+function drawDemoCanvas() {
+  const canvas = document.getElementById('streamCanvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width = 640, h = canvas.height = 360;
+  ctx.fillStyle = '#070b14';
+  ctx.fillRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(99,102,241,0.14)';
+  for (let x = 0; x < w; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+  const b = getActiveBot();
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '700 17px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`LIVE VIEWPORT • ${b ? b.username : 'BUILDER'}`, w / 2, h / 2 - 8);
+  ctx.fillStyle = '#8b9bb8';
+  ctx.font = '500 11.5px "JetBrains Mono", monospace';
+  ctx.fillText('Single active WS stream — zero background lag across 10 instances', w / 2, h / 2 + 16);
 }
 
 async function doLogin() {
@@ -858,76 +1603,268 @@ async function doLogin() {
   });
   const data = await res.json();
   if (data.ok) {
+    userRole = data.role || 'client';
     document.getElementById('loginGate').classList.remove('show');
+    document.getElementById('btnLogout').style.display = 'inline-flex';
+    try {
+      const a = await fetch('/api/auth-status').then(r => r.json());
+      userRole = a.role || userRole;
+      accessState = {
+        max_instances: a.max_instances ?? null,
+        current_instances: a.current_instances ?? 0,
+        allow_logs: !!a.allow_logs,
+        allow_overnight: !!a.allow_overnight,
+      };
+    } catch (_) {}
+    applyRolePermissions();
+    showToast('Panel unlocked', 'ok');
     bootPanel();
   } else {
-    document.getElementById('loginErr').textContent = data.error || 'Wrong password';
+    document.getElementById('loginErr').textContent = data.error || 'Invalid panel password';
+    const box = document.getElementById('loginBox');
+    box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake');
   }
 }
 
+async function doLogout() {
+  if (demoMode) { toggleDemoRole(); return; }
+  try { await fetch('/api/logout', { method: 'POST' }); } catch (_) {}
+  location.reload();
+}
+
 async function bootPanel() {
+  if (panelBooted) return;
+  panelBooted = true;
   await refreshBots(true);
   loadMacros();
-  loadFiles();
-  setInterval(() => refreshBots(false), 3500);
+  if (isAdminRole()) loadFiles();
+  setInterval(() => { if (!document.hidden) refreshBots(false); }, 3500);
   setInterval(() => {
-    if (document.getElementById('autoLogs').checked && document.getElementById('pane-logs').classList.contains('active')) {
+    if (!document.hidden && currentView === 'studio' && document.getElementById('autoLogs').checked && document.getElementById('pane-logs').classList.contains('active')) {
       fetchLogs();
     }
   }, 2500);
 }
 
-function getActiveBot() {
-  return bots.find(b => b.id === activeBotId) || bots[0] || null;
-}
+function getActiveBot() { return bots.find(b => b.id === activeBotId) || bots[0] || null; }
 
 async function refreshBots(initial = false) {
+  if (demoMode) return;
   try {
     const data = await api('/api/bots');
     bots = data.bots || [];
+    if (data.access) {
+      userRole = data.access.role || userRole;
+      accessState.max_instances = data.access.max_instances ?? null;
+      accessState.current_instances = data.access.current_instances ?? bots.length;
+    }
     if (data.system_mem && data.system_mem.total_mb) {
       const u = (data.system_mem.used_mb / 1024).toFixed(1);
       const t = (data.system_mem.total_mb / 1024).toFixed(1);
       document.getElementById('pillMem').textContent = `${u}/${t} GB`;
+      document.getElementById('kpiSysRam').textContent = `${u} / ${t} GB`;
     }
-    if (!activeBotId || !bots.some(b => b.id === activeBotId)) {
+    // Prune deleted IDs from selection
+    const validIds = new Set(bots.map(b => b.id));
+    for (const id of [...selectedIds]) { if (!validIds.has(id)) selectedIds.delete(id); }
+
+    applyRolePermissions();
+    updateFleetKpis();
+    syncOneClickSelectors();
+    if (!demoMode && (isAdminRole() || accessState.allow_overnight)) refreshOvernightTelemetry();
+
+    if (!activeBotId || !validIds.has(activeBotId)) {
       activeBotId = bots[0]?.id || null;
-      if (activeBotId) selectBot(activeBotId, true);
+      if (activeBotId) selectBot(activeBotId, currentView === 'studio');
     } else if (initial && activeBotId) {
-      selectBot(activeBotId, true);
+      selectBot(activeBotId, currentView === 'studio');
     } else {
       renderTopStrip();
-      renderBotsList();
+      if (currentView === 'fleet') renderFleetGrid();
       updateActiveHeader();
     }
   } catch (_) {}
 }
 
+function updateFleetKpis() {
+  const online = bots.filter(b => b.mc_running).length;
+  const totalRssMb = bots.reduce((sum, b) => sum + (b.mc_running ? (Number(b.rss_mb) || 0) : 0), 0);
+  document.getElementById('kpiOnline').textContent = `${online} / ${bots.length}`;
+  document.getElementById('kpiOnlineDot').className = 'pulse ' + (online > 0 ? 'on' : (bots.some(b => b.running) ? 'boot' : ''));
+  document.getElementById('kpiFleetRam').textContent = `${(totalRssMb / 1024).toFixed(1)} GB`;
+}
+
+// =========================================================
+// BULK FLEET GRID & MULTI-SELECT ACTIONS (10+ INSTANCES)
+// =========================================================
+function setFleetFilter(f, btn) {
+  fleetFilter = f;
+  document.querySelectorAll('.fpill').forEach(p => p.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  renderFleetGrid();
+}
+
+function getFilteredBots() {
+  const q = (document.getElementById('fleetSearch')?.value || '').trim().toLowerCase();
+  return bots.filter(b => {
+    if (fleetFilter === 'online' && !b.mc_running) return false;
+    if (fleetFilter === 'offline' && b.mc_running) return false;
+    if (fleetFilter === 'leader' && (b.role || '').toLowerCase() !== 'leader') return false;
+    if (fleetFilter === 'worker' && (b.role || '').toLowerCase() !== 'worker') return false;
+    if (q) {
+      const hay = `${b.username} ${b.role || ''} ${b.proxy?.server_host || ''} ${b.proxy?.proxy_host || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function updateSelectedBadge() {
+  const badge = document.getElementById('selectedCountBadge');
+  if (badge) badge.textContent = `${selectedIds.size} selected`;
+}
+
+function toggleSelectBot(id, checked) {
+  if (checked) selectedIds.add(id);
+  else selectedIds.delete(id);
+  updateSelectedBadge();
+  const card = document.querySelector(`.fleet-card[data-id="${CSS.escape(id)}"]`);
+  if (card) card.classList.toggle('selected', checked);
+}
+
+function selectAllFiltered(flag) {
+  const list = getFilteredBots();
+  if (flag) list.forEach(b => selectedIds.add(b.id));
+  else selectedIds.clear();
+  renderFleetGrid();
+}
+
+function renderFleetGrid() {
+  const grid = document.getElementById('fleetGrid');
+  if (!grid) return;
+  const list = getFilteredBots();
+  updateSelectedBadge();
+  if (!list.length) {
+    grid.innerHTML = `<div class="card" style="grid-column:1/-1;text-align:center;padding:34px;color:var(--muted);">No instances match this filter. Click <b>+ Add / Bulk Launch</b> to add bots.</div>`;
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const b of list) {
+    const sel = selectedIds.has(b.id);
+    const cls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
+    const statusTxt = b.mc_running ? `${b.rss_mb} MB` : (b.running ? 'BOOT' : 'OFF');
+    const pxTxt = b.proxy?.enabled ? `${b.proxy.proxy_host}:${b.proxy.proxy_port}` : 'Direct';
+    const card = document.createElement('div');
+    card.className = 'fleet-card' + (sel ? ' selected' : '') + (b.id === activeBotId ? ' active-view' : '');
+    card.dataset.id = b.id;
+    card.innerHTML = `
+      <div class="fc-head">
+        <div class="fc-title">
+          <input type="checkbox" ${sel ? 'checked' : ''} onchange="toggleSelectBot('${escapeHtml(b.id)}', this.checked)" />
+          <span class="pulse ${cls}"></span>
+          <b>${escapeHtml(b.username)}</b>
+        </div>
+        <div class="row" style="gap:4px;">
+          ${b.role ? `<span class="badge ${b.role === 'leader' ? 'leader' : ''}">${escapeHtml(b.role)}</span>` : ''}
+          <span class="badge ${b.mc_running ? 'ok' : ''}">${statusTxt}</span>
+        </div>
+      </div>
+      <div class="fc-meta">
+        <span class="badge ${b.account_mode}">${escapeHtml(b.account_mode)}</span>
+        ${b.session_status?.state === 'invalid' ? `<span class="badge err">SSID 401</span>` : ''}
+        <span>${escapeHtml(b.proxy?.server_host || '')}:${b.proxy?.server_port || 25565}</span>
+        <span>• ${escapeHtml(pxTxt)}</span>
+        <span>• ${escapeHtml(b.jvm_xmx || '1536M')}</span>
+      </div>
+      ${b.last_error && (!b.mc_running || b.session_status?.state === 'invalid') ? `<div class="fc-err">${escapeHtml(b.last_error.slice(0, 120))}</div>` : ''}
+      <div class="fc-actions">
+        <button class="btn xs primary" onclick="watchBot('${escapeHtml(b.id)}')">Watch</button>
+        ${b.running
+          ? `<button class="btn xs" onclick="botPower('${escapeHtml(b.id)}','restart')">Restart</button><button class="btn xs danger" onclick="botPower('${escapeHtml(b.id)}','stop')">Stop</button>`
+          : `<button class="btn xs green" onclick="botPower('${escapeHtml(b.id)}','start')">Start</button>`}
+        <button class="btn xs" onclick="editBot('${escapeHtml(b.id)}')">Edit</button>
+        ${bots.length > 1 ? `<button class="btn xs danger" onclick="deleteBot('${escapeHtml(b.id)}')">Del</button>` : ''}
+      </div>
+    `;
+    frag.appendChild(card);
+  }
+  grid.innerHTML = '';
+  grid.appendChild(frag);
+}
+
+function watchBot(id) {
+  selectBot(id, true);
+  switchView('studio');
+}
+
+async function bulkPower(action) {
+  const ids = [...selectedIds];
+  if (!ids.length) { showToast('Select at least 1 bot first', 'err'); return; }
+  if (demoMode) {
+    ids.forEach(id => {
+      const b = bots.find(x => x.id === id);
+      if (b) { b.running = (action !== 'stop'); b.mc_running = (action !== 'stop'); b.rss_mb = b.mc_running ? 1240 : 0; }
+    });
+    updateFleetKpis(); renderFleetGrid(); renderTopStrip();
+    showToast(`Preview: ${action} applied to ${ids.length} bots`, 'ok');
+    return;
+  }
+  showToast(`Sending ${action} to ${ids.length} bots...`, 'info');
+  const res = await api('/api/bots/bulk', { method: 'POST', body: JSON.stringify({ action, bot_ids: ids }) });
+  if (res.ok) {
+    showToast(`Bulk ${action}: ${res.count} bots processed`, 'ok');
+    await refreshBots(false);
+  } else {
+    showToast(res.error || 'Bulk action failed', 'err');
+  }
+}
+
+async function sendBulkCommand() {
+  const ids = [...selectedIds];
+  const inp = document.getElementById('bulkCmdInput');
+  const cmd = (inp.value || '').trim();
+  const inGame = document.getElementById('bulkCmdIngame').checked;
+  if (!ids.length) { showToast('Select bots to broadcast to', 'err'); return; }
+  if (!cmd) { showToast('Enter a command first', 'err'); return; }
+  inp.value = '';
+  if (demoMode) { showToast(`Preview: sent "${cmd}" to ${ids.length} bots`, 'ok'); return; }
+  const res = await api('/api/bots/bulk', { method: 'POST', body: JSON.stringify({ action: 'command', bot_ids: ids, command: cmd, in_game: inGame }) });
+  if (res.ok) showToast(`Broadcast "${cmd}" sent to ${res.count} bots`, 'ok');
+  else showToast(res.error || 'Broadcast failed', 'err');
+}
+
+// =========================================================
+// STUDIO BOT SELECTION & STREAMING (SINGLE ACTIVE WS)
+// =========================================================
 function selectBot(botId, forceReloadScreen = false) {
   const changed = activeBotId !== botId;
   activeBotId = botId;
   if (changed) overlayDismissed = false;
   renderTopStrip();
-  renderBotsList();
   updateActiveHeader();
-  if (changed || forceReloadScreen) {
-    reloadVnc();
+  if ((changed || forceReloadScreen) && !demoMode) {
+    if (currentView === 'studio') reloadVnc();
     loadProxyForm();
-    fetchLogs();
+    if (isAdminRole() || accessState.allow_logs) fetchLogs();
+  } else if (demoMode && currentView === 'studio') {
+    drawDemoCanvas();
   }
 }
 
 function renderTopStrip() {
   const strip = document.getElementById('botStrip');
-  strip.innerHTML = '';
+  if (!strip) return;
+  const frag = document.createDocumentFragment();
   for (const b of bots) {
     const el = document.createElement('div');
     el.className = 'bot-chip' + (b.id === activeBotId ? ' active' : '');
     const cls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
-    el.innerHTML = `<span class="pulse ${cls}"></span><span>${b.username}</span><span class="badge ${b.account_mode}">${b.account_mode}</span>`;
+    el.innerHTML = `<span class="pulse ${cls}"></span><span>${escapeHtml(b.username)}</span>`;
     el.onclick = () => selectBot(b.id);
-    strip.appendChild(el);
+    frag.appendChild(el);
   }
+  strip.innerHTML = '';
+  strip.appendChild(frag);
 }
 
 async function updateActiveHeader() {
@@ -935,137 +1872,66 @@ async function updateActiveHeader() {
   if (!b) return;
   const cls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
   document.getElementById('vpDot').className = 'pulse ' + cls;
-  document.getElementById('vpBotName').textContent = `${b.username}`;
-  document.getElementById('vpMeta').textContent = `${b.display} • ${b.account_mode === 'msa' ? 'Premium' : 'Cracked'} • ${b.mc_running ? b.rss_mb + ' MB' : (b.running ? 'Restarting...' : 'Stopped')}`;
-  document.getElementById('pillProxy').textContent = b.proxy.enabled ? `${b.proxy.proxy_host}:${b.proxy.proxy_port}` : 'Direct';
+  document.getElementById('vpBotName').textContent = b.username;
+  document.getElementById('vpMeta').textContent = `${b.display} • ${b.account_mode === 'msa' ? 'Premium' : 'Cracked'} • ${b.mc_running ? b.rss_mb + ' MB' : (b.running ? 'Booting...' : 'Stopped')}`;
+  document.getElementById('pillProxy').textContent = b.proxy?.enabled ? `${b.proxy.proxy_host}:${b.proxy.proxy_port}` : 'Direct';
   document.getElementById('pillPing').textContent = b.last_ping?.ok ? `${b.last_ping.ping_ms} ms` : 'Test';
   document.getElementById('pxBotLabel').textContent = b.username;
 
   const ov = document.getElementById('stageOverlay');
   if (!b.mc_running && !overlayDismissed) {
     ov.classList.add('show');
-    document.getElementById('ovTitle').textContent = b.running
-      ? `${b.username} — Minecraft Exited / Restarting`
-      : `${b.username} — Instance Stopped`;
-    document.getElementById('ovSub').textContent = b.last_error || (b.running ? 'Waiting for JVM boot...' : 'Click Start to launch Minecraft.');
-    try {
-      const l = await api(`/api/logs?bot_id=${encodeURIComponent(b.id)}&source=all&lines=18`);
-      document.getElementById('ovLog').textContent = l.lines?.length ? l.lines.join('\n') : '(no client output yet — click Start or wait 5s)';
-    } catch (_) {}
+    document.getElementById('ovTitle').textContent = b.running ? `${b.username} — Starting / Restarting` : `${b.username} — Stopped`;
+    document.getElementById('ovSub').textContent = b.last_error || (b.running ? 'Waiting for JVM...' : 'Click Start to launch.');
+    if (!demoMode && isAdminRole()) {
+      try {
+        const l = await api(`/api/logs?bot_id=${encodeURIComponent(b.id)}&source=all&lines=18`);
+        document.getElementById('ovLog').textContent = l.lines?.length ? l.lines.join('\n') : '(waiting for output...)';
+      } catch (_) {}
+    } else {
+      document.getElementById('ovLog').textContent = b.running ? 'Instance is booting...' : 'Instance is stopped.';
+    }
   } else {
     ov.classList.remove('show');
   }
 }
 
-function dismissOverlay() {
-  overlayDismissed = true;
-  document.getElementById('stageOverlay').classList.remove('show');
-}
+function dismissOverlay() { overlayDismissed = true; document.getElementById('stageOverlay').classList.remove('show'); }
 
-function renderBotsList() {
-  document.getElementById('botCountLabel').textContent = `${bots.length} total`;
-  syncOneClickSelectors();
-  refreshOvernightTelemetry();
-  const box = document.getElementById('botsList');
-  box.innerHTML = '';
-  for (const b of bots) {
-    const div = document.createElement('div');
-    div.className = 'bot-card' + (b.id === activeBotId ? ' selected' : '');
-    const cls = b.mc_running ? 'on' : (b.running ? 'boot' : '');
-    const statusTxt = b.mc_running ? `ONLINE • ${b.rss_mb} MB` : (b.running ? 'BOOT / CRASHED' : 'STOPPED');
-    const pxTxt = b.proxy.enabled ? `${b.proxy.proxy_host}:${b.proxy.proxy_port}` : 'Direct';
-    div.innerHTML = `
-      <div class="row-between">
-        <div class="row" style="cursor:pointer;" onclick="selectBot('${b.id}')">
-          <span class="pulse ${cls}"></span>
-          <b>${b.username}</b>
-          <span class="badge ${b.account_mode}">${b.account_mode}</span>
-          ${b.session_status?.state === 'invalid' ? `<span class="badge" style="background:rgba(239,68,68,0.18);color:#fca5a5;border-color:rgba(239,68,68,0.4);">SSID 401</span>` : ''}
-          ${b.session_status?.state === 'valid' ? `<span class="badge" style="background:rgba(16,185,129,0.16);color:#6ee7b7;border-color:rgba(16,185,129,0.35);">SSID OK</span>` : ''}
-          ${b.role ? `<span class="badge">${b.role}</span>` : ''}
-        </div>
-        <span style="font-size:11px;color:var(--muted);">${statusTxt}</span>
-      </div>
-      <div style="font-size:11px;color:var(--dim);">${b.proxy.server_host}:${b.proxy.server_port} • ${pxTxt} • ${b.jvm_xmx}</div>
-      ${b.last_error && (!b.mc_running || b.session_status?.state === 'invalid') ? `<div style="font-size:10.5px;color:#fca5a5;font-family:var(--mono);">${b.last_error.slice(0,140)}</div>` : ''}
-      <div class="row">
-        <button class="btn sm" onclick="selectBot('${b.id}')">Screen</button>
-        ${b.running
-          ? `<button class="btn sm" onclick="botPower('${b.id}','restart')">Restart</button><button class="btn sm danger" onclick="botPower('${b.id}','stop')">Stop</button>`
-          : `<button class="btn sm green" onclick="botPower('${b.id}','start')">Start</button>`}
-        <button class="btn sm" onclick="editBot('${b.id}')">Edit</button>
-        ${bots.length > 1 ? `<button class="btn sm danger" onclick="deleteBot('${b.id}')">Del</button>` : ''}
-      </div>
-    `;
-    box.appendChild(div);
-  }
-}
-
-let viewMode = 'ws'; // 'ws' (Low-Latency 3-Credit WebSocket Canvas), 'mjpeg' (HTTP MJPEG), or 'novnc'
-let videoWs = null;
-let videoFrames = 0;
-let videoFpsTimer = null;
-
+let viewMode = 'ws', videoWs = null, videoFrames = 0, videoFpsTimer = null;
 function closeVideoWs() {
-  if (videoWs) {
-    try { videoWs.onclose = null; videoWs.close(); } catch (_) {}
-    videoWs = null;
-  }
+  if (videoWs) { try { videoWs.onclose = null; videoWs.close(); } catch (_) {} videoWs = null; }
   if (videoFpsTimer) { clearInterval(videoFpsTimer); videoFpsTimer = null; }
 }
-
 function stopMjpegImg() {
   const img = document.getElementById('streamImg');
-  if (img) {
-    img.src = '';
-    img.style.display = 'none';
-  }
+  if (img) { img.src = ''; img.style.display = 'none'; }
 }
-
 function connectVideoWs(botId) {
   closeVideoWs();
   const canvas = document.getElementById('streamCanvas');
   const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }) || canvas.getContext('2d');
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const fpsSel = document.getElementById('streamFpsSelect');
-  const targetFps = fpsSel ? fpsSel.value : '20';
+  const targetFps = document.getElementById('streamFpsSelect')?.value || '20';
   const ws = new WebSocket(`${proto}//${location.host}/ws/video/${encodeURIComponent(botId)}?fps=${encodeURIComponent(targetFps)}`);
   ws.binaryType = 'blob';
-  videoWs = ws;
-  videoFrames = 0;
-  let lastKb = 0;
-  let pendingBlob = null;
-  let decoding = false;
+  videoWs = ws; videoFrames = 0;
+  let lastKb = 0, pendingBlob = null, decoding = false;
 
-  function sendFrameAck() {
-    if (ws.readyState === WebSocket.OPEN) {
-      try { ws.send('a'); } catch (_) {}
-    }
-  }
-
+  function sendFrameAck() { if (ws.readyState === WebSocket.OPEN) { try { ws.send('a'); } catch (_) {} } }
   async function drainLatestFrame() {
     if (decoding || !pendingBlob) return;
     decoding = true;
     while (pendingBlob) {
-      const blob = pendingBlob;
-      pendingBlob = null;
+      const blob = pendingBlob; pendingBlob = null;
       try {
         const bmp = await createImageBitmap(blob);
-        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
-          canvas.width = bmp.width;
-          canvas.height = bmp.height;
-        }
-        ctx.drawImage(bmp, 0, 0);
-        bmp.close();
-        videoFrames++;
-      } catch (_) {
-      } finally {
-        sendFrameAck();
-      }
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) { canvas.width = bmp.width; canvas.height = bmp.height; }
+        ctx.drawImage(bmp, 0, 0); bmp.close(); videoFrames++;
+      } catch (_) {} finally { sendFrameAck(); }
     }
     decoding = false;
   }
-
   videoFpsTimer = setInterval(() => {
     if (viewMode === 'ws') {
       const btn = document.getElementById('btnViewMode');
@@ -1073,60 +1939,36 @@ function connectVideoWs(botId) {
     }
     videoFrames = 0;
   }, 1000);
-
   ws.onmessage = (ev) => {
     if (!(ev.data instanceof Blob)) return;
     lastKb = Math.max(1, Math.round(ev.data.size / 1024));
-    if (pendingBlob !== null) {
-      // Dropped superseded un-decoded frame: release its credit cleanly so semaphore stays balanced
-      sendFrameAck();
-    }
+    if (pendingBlob !== null) sendFrameAck();
     pendingBlob = ev.data;
     drainLatestFrame();
   };
   ws.onclose = () => {
-    if (viewMode === 'ws' && activeBotId === botId && videoWs === ws) {
-      setTimeout(() => { if (viewMode === 'ws' && activeBotId === botId) connectVideoWs(botId); }, 1000);
+    if (viewMode === 'ws' && currentView === 'studio' && activeBotId === botId && videoWs === ws) {
+      setTimeout(() => { if (viewMode === 'ws' && currentView === 'studio' && activeBotId === botId) connectVideoWs(botId); }, 1000);
     }
   };
 }
-
-function toggleViewMode() {
-  viewMode = (viewMode === 'ws') ? 'mjpeg' : ((viewMode === 'mjpeg') ? 'novnc' : 'ws');
-  reloadVnc();
-}
-
+function toggleViewMode() { viewMode = viewMode === 'ws' ? 'mjpeg' : (viewMode === 'mjpeg' ? 'novnc' : 'ws'); reloadVnc(); }
 function reloadVnc() {
+  if (demoMode) { drawDemoCanvas(); return; }
   const b = getActiveBot();
-  const frame = document.getElementById('vncFrame');
-  const canvas = document.getElementById('streamCanvas');
-  const img = document.getElementById('streamImg');
-  const btn = document.getElementById('btnViewMode');
-  const fpsSel = document.getElementById('streamFpsSelect');
-  const targetFps = fpsSel ? fpsSel.value : '20';
+  const frame = document.getElementById('vncFrame'), canvas = document.getElementById('streamCanvas'), img = document.getElementById('streamImg'), btn = document.getElementById('btnViewMode');
+  const targetFps = document.getElementById('streamFpsSelect')?.value || '20';
   if (!b) { closeVideoWs(); stopMjpegImg(); frame.src = 'about:blank'; return; }
   if (viewMode === 'mjpeg') {
-    closeVideoWs();
-    frame.style.display = 'none';
-    frame.src = 'about:blank';
-    canvas.style.display = 'none';
-    if (img) {
-      img.style.display = 'block';
-      img.src = `/api/stream/${encodeURIComponent(b.id)}?fps=${encodeURIComponent(targetFps)}&t=${Date.now()}`;
-    }
-    if (btn) { btn.textContent = `MJPEG ${targetFps} FPS`; btn.className = 'btn sm green'; }
+    closeVideoWs(); frame.style.display = 'none'; frame.src = 'about:blank'; canvas.style.display = 'none';
+    img.style.display = 'block'; img.src = `/api/stream/${encodeURIComponent(b.id)}?fps=${encodeURIComponent(targetFps)}&t=${Date.now()}`;
+    if (btn) { btn.textContent = `MJPEG ${targetFps}`; btn.className = 'btn sm green'; }
   } else if (viewMode === 'ws') {
-    stopMjpegImg();
-    frame.style.display = 'none';
-    frame.src = 'about:blank';
-    canvas.style.display = 'block';
+    stopMjpegImg(); frame.style.display = 'none'; frame.src = 'about:blank'; canvas.style.display = 'block';
     if (btn) { btn.textContent = 'WS Live...'; btn.className = 'btn sm green'; }
     connectVideoWs(b.id);
   } else {
-    closeVideoWs();
-    stopMjpegImg();
-    canvas.style.display = 'none';
-    frame.style.display = 'block';
+    closeVideoWs(); stopMjpegImg(); canvas.style.display = 'none'; frame.style.display = 'block';
     if (btn) { btn.textContent = 'noVNC'; btn.className = 'btn sm'; }
     frame.src = `/novnc/${encodeURIComponent(b.id)}/vnc.html?autoconnect=true&resize=scale&quality=4&compression=6&path=novnc/${encodeURIComponent(b.id)}/websockify&t=${Date.now()}`;
   }
@@ -1136,28 +1978,30 @@ document.addEventListener('DOMContentLoaded', () => {
   const bindStreamClicks = (el, getDims) => {
     if (!el) return;
     const sendStreamClick = (e, btnName) => {
-      const b = getActiveBot();
-      const [dw, dh] = getDims();
+      const b = getActiveBot(); const [dw, dh] = getDims();
       if (!b || !dw || !dh) return;
       const rect = el.getBoundingClientRect();
       const scale = Math.min(rect.width / dw, rect.height / dh);
-      const drawnW = dw * scale;
-      const drawnH = dh * scale;
-      const offX = (rect.width - drawnW) / 2;
-      const offY = (rect.height - drawnH) / 2;
+      const offX = (rect.width - dw * scale) / 2, offY = (rect.height - dh * scale) / 2;
       const x = Math.round((e.clientX - rect.left - offX) / scale);
       const y = Math.round((e.clientY - rect.top - offY) / scale);
-      if (x >= 0 && y >= 0 && x < dw && y < dh) {
-        moveAct({ action: 'click_at', x, y, button: btnName });
-      }
+      if (x >= 0 && y >= 0 && x < dw && y < dh) moveAct({ action: 'click_at', x, y, button: btnName });
     };
-    el.addEventListener('click', (e) => sendStreamClick(e, 'left'));
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); sendStreamClick(e, 'right'); });
+    el.addEventListener('click', e => sendStreamClick(e, 'left'));
+    el.addEventListener('contextmenu', e => { e.preventDefault(); sendStreamClick(e, 'right'); });
   };
-  const canvas = document.getElementById('streamCanvas');
-  const img = document.getElementById('streamImg');
-  bindStreamClicks(canvas, () => [canvas.width, canvas.height]);
-  bindStreamClicks(img, () => [img.naturalWidth || 640, img.naturalHeight || 360]);
+  bindStreamClicks(document.getElementById('streamCanvas'), () => [document.getElementById('streamCanvas').width, document.getElementById('streamCanvas').height]);
+  bindStreamClicks(document.getElementById('streamImg'), () => [document.getElementById('streamImg').naturalWidth || 640, document.getElementById('streamImg').naturalHeight || 360]);
+
+  const dz = document.getElementById('fileDropzone'), fi = document.getElementById('uploadFile');
+  if (dz && fi) {
+    dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+    dz.addEventListener('drop', e => {
+      e.preventDefault(); dz.classList.remove('dragover');
+      if (e.dataTransfer?.files?.length) { fi.files = e.dataTransfer.files; document.getElementById('chosenName').textContent = fi.files[0].name; }
+    });
+  }
 });
 
 function toggleFullScreen() {
@@ -1167,34 +2011,53 @@ function toggleFullScreen() {
 }
 
 function switchTab(name, el) {
-  document.querySelectorAll('.rail-btn').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.itab').forEach(t => t.classList.remove('active'));
   document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
-  (el || document.querySelector(`.rail-btn[data-tab="${name}"]`)).classList.add('active');
-  document.getElementById('pane-' + name).classList.add('active');
-  const [title, sub] = tabTitles[name] || [name, ''];
-  document.getElementById('inspectorTitle').textContent = title;
-  document.getElementById('inspectorSub').textContent = sub;
-  if (name === 'logs') fetchLogs();
-  if (name === 'proxy') loadProxyForm();
-  if (name === 'files') loadFiles();
+  const targetBtn = el || document.querySelector(`.itab[data-tab="${name}"]`);
+  if (targetBtn) targetBtn.classList.add('active');
+  const pane = document.getElementById('pane-' + name);
+  if (pane) pane.classList.add('active');
+  if (!demoMode) {
+    if (name === 'logs' && (isAdminRole() || accessState.allow_logs)) fetchLogs();
+    if (name === 'proxy') loadProxyForm();
+    if (name === 'files' && isAdminRole()) loadFiles();
+  }
 }
 
+// =========================================================
+// ADD / EDIT / BULK LAUNCH BOT MODAL
+// =========================================================
+function openBotModal(mode = 'single') {
+  resetBotForm();
+  setAddMode(mode);
+  document.getElementById('botModal').classList.add('show');
+}
+function closeBotModal() { document.getElementById('botModal').classList.remove('show'); }
+function setAddMode(mode) {
+  addMode = mode;
+  document.getElementById('singleBotFields').style.display = mode === 'single' ? 'block' : 'none';
+  document.getElementById('singleProxyWrap').style.display = mode === 'single' ? 'block' : 'none';
+  document.getElementById('bulkBotFields').style.display = mode === 'bulk' ? 'block' : 'none';
+  document.getElementById('btnModeSingle').className = 'btn xs ' + (mode === 'single' ? 'primary' : '');
+  document.getElementById('btnModeBulk').className = 'btn xs ' + (mode === 'bulk' ? 'primary' : '');
+  document.getElementById('btnSubmitBot').textContent = mode === 'bulk' ? 'Launch All Listed Bots' : (document.getElementById('bfEditId').value ? 'Save Changes' : 'Save & Launch Bot');
+}
 function toggleAccFields() {
   document.getElementById('msaFields').style.display = document.getElementById('bfAccMode').value === 'cracked' ? 'none' : 'block';
 }
-function openNewBotForm() { switchTab('bots'); resetBotForm(); document.getElementById('bfUser').focus(); }
 function resetBotForm() {
   document.getElementById('bfEditId').value = '';
-  document.getElementById('botFormTitle').textContent = 'Launch New Bot Instance';
+  document.getElementById('botFormTitle').textContent = 'Launch Bot Instance';
   document.getElementById('bfAccMode').value = 'msa';
   document.getElementById('bfUser').value = '';
   document.getElementById('bfUuid').value = '';
   document.getElementById('bfToken').value = '';
   document.getElementById('bfProxy').value = '';
+  document.getElementById('bulkAccountsText').value = '';
   document.getElementById('bfRole').value = 'worker';
   document.getElementById('bfSupplyMode').value = 'auto';
-  document.getElementById('bfXmx').value = '2G';
-  document.getElementById('bfPerf').value = '20,2,640x360';
+  document.getElementById('bfXmx').value = '1536M';
+  document.getElementById('bfPerf').value = '30,2,640x360';
   document.getElementById('bfMsg').textContent = '';
   document.getElementById('bfTokenStatus').textContent = '';
   toggleAccFields();
@@ -1202,234 +2065,193 @@ function resetBotForm() {
 function editBot(id) {
   const b = bots.find(x => x.id === id);
   if (!b) return;
+  resetBotForm();
+  setAddMode('single');
   document.getElementById('bfEditId').value = b.id;
   document.getElementById('botFormTitle').textContent = `Edit: ${b.username}`;
   document.getElementById('bfAccMode').value = b.account_mode || 'cracked';
   document.getElementById('bfUser').value = b.username || '';
   document.getElementById('bfUuid').value = b.uuid || '';
-  document.getElementById('bfToken').value = '';
-  document.getElementById('bfSrvHost').value = b.proxy.server_host || 'donutsmp.net';
-  document.getElementById('bfSrvPort').value = b.proxy.server_port || 25565;
-  document.getElementById('bfProxy').value = '';
+  document.getElementById('bfSrvHost').value = b.proxy?.server_host || 'donutsmp.net';
+  document.getElementById('bfSrvPort').value = b.proxy?.server_port || 25565;
   document.getElementById('bfRole').value = b.role || '';
   document.getElementById('bfSupplyMode').value = b.supply_mode || 'auto';
-  document.getElementById('bfXmx').value = b.jvm_xmx || '3G';
+  document.getElementById('bfXmx').value = b.jvm_xmx || '1536M';
   const perfSel = document.getElementById('bfPerf');
-  if (perfSel) {
-    const perfVal = `${b.max_fps || 60},${b.render_distance || 3},${b.resolution || '640x360'}`;
-    if (![...perfSel.options].some(o => o.value === perfVal)) {
-      const opt = document.createElement('option');
-      opt.value = perfVal;
-      opt.textContent = `${b.max_fps || 60} FPS • ${b.resolution || '640x360'} • RD ${b.render_distance || 3}`;
-      perfSel.appendChild(opt);
-    }
-    perfSel.value = perfVal;
+  const perfVal = `${b.max_fps || 30},${b.render_distance || 2},${b.resolution || '640x360'}`;
+  if (![...perfSel.options].some(o => o.value === perfVal)) {
+    const opt = document.createElement('option'); opt.value = perfVal;
+    opt.textContent = `${b.max_fps || 30} FPS • ${b.resolution || '640x360'} • RD ${b.render_distance || 2}`;
+    perfSel.appendChild(opt);
   }
-  document.getElementById('bfTokenStatus').textContent = b.session_status?.state === 'invalid' ? ('Current token invalid: ' + (b.session_status.error || 'HTTP 401')) : '';
-  document.getElementById('bfTokenStatus').style.color = 'var(--red)';
+  perfSel.value = perfVal;
+  document.getElementById('btnSubmitBot').textContent = 'Save Changes';
   toggleAccFields();
-  document.getElementById('botFormCard').scrollIntoView({ behavior: 'smooth' });
+  document.getElementById('botModal').classList.add('show');
 }
 async function validateTokenField() {
   const tok = document.getElementById('bfToken').value.trim();
   const stEl = document.getElementById('bfTokenStatus');
-  if (!tok) {
-    stEl.style.color = 'var(--red)';
-    stEl.textContent = 'Paste an MSA access token first.';
-    return;
-  }
-  stEl.style.color = 'var(--muted)';
-  stEl.textContent = 'Checking token with Mojang...';
+  if (!tok) { stEl.style.color = 'var(--rose)'; stEl.textContent = 'Paste an MSA access token first.'; return; }
+  stEl.style.color = 'var(--muted)'; stEl.textContent = 'Checking token with Mojang...';
   try {
     const res = await api('/api/token/validate', { method: 'POST', body: JSON.stringify({ access_token: tok }) });
     if (res.ok && res.valid) {
       document.getElementById('bfUser').value = res.username || '';
       document.getElementById('bfUuid').value = res.uuid_dashed || '';
-      stEl.style.color = 'var(--green)';
-      stEl.textContent = `VALID: ${res.username} (${res.uuid_dashed})`;
+      stEl.style.color = 'var(--emerald)'; stEl.textContent = `VALID: ${res.username}`;
     } else {
-      stEl.style.color = 'var(--red)';
-      stEl.textContent = res.error || 'Token invalid or expired.';
+      stEl.style.color = 'var(--rose)'; stEl.textContent = res.error || 'Invalid token';
     }
-  } catch (e) {
-    stEl.style.color = 'var(--red)';
-    stEl.textContent = e.message || 'Validation failed.';
-  }
+  } catch (e) { stEl.style.color = 'var(--rose)'; stEl.textContent = e.message || 'Validation failed'; }
 }
+
 async function submitBotForm() {
+  if (demoMode) { showToast('Connect backend server to create live instances.', 'info'); closeBotModal(); return; }
+  const msg = document.getElementById('bfMsg');
+  const [fpsStr, rdStr, resStr] = document.getElementById('bfPerf').value.split(',');
+  const basePayload = {
+    server_host: document.getElementById('bfSrvHost').value.trim(),
+    server_port: parseInt(document.getElementById('bfSrvPort').value || '25565', 10),
+    role: document.getElementById('bfRole').value,
+    supply_mode: document.getElementById('bfSupplyMode').value,
+    jvm_xmx: document.getElementById('bfXmx').value,
+    max_fps: Number(fpsStr), render_distance: Number(rdStr), resolution: resStr || '640x360',
+    start_now: true, restart: true,
+  };
+
+  if (addMode === 'bulk') {
+    const lines = document.getElementById('bulkAccountsText').value.split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0, 10);
+    if (!lines.length) { msg.style.color = 'var(--rose)'; msg.textContent = 'Paste at least 1 account line.'; return; }
+    const mode = document.getElementById('bulkAccMode').value;
+    let okCount = 0;
+    msg.style.color = 'var(--muted)';
+    for (let i = 0; i < lines.length; i++) {
+      const [acct, pxy] = lines[i].split(',').map(x => (x || '').trim());
+      msg.textContent = `Launching ${i + 1}/${lines.length}...`;
+      const p = { ...basePayload, account_mode: mode, proxy_string: pxy || '' };
+      if (mode === 'msa') p.access_token = acct; else p.username = acct;
+      const res = await api('/api/bots', { method: 'POST', body: JSON.stringify(p) });
+      if (res.ok) okCount++;
+      else { msg.style.color = 'var(--rose)'; msg.textContent = `Stopped at #${i + 1}: ${res.error || 'Failed'}`; break; }
+    }
+    if (okCount) { showToast(`Launched ${okCount} bot instances`, 'ok'); await refreshBots(false); closeBotModal(); }
+    return;
+  }
+
   const editId = document.getElementById('bfEditId').value.trim();
-  const [fpsStr, rdStr, resStr] = document.getElementById('bfPerf').value.split(','); const fps = Number(fpsStr), rd = Number(rdStr);
   const payload = {
+    ...basePayload,
     account_mode: document.getElementById('bfAccMode').value,
     username: document.getElementById('bfUser').value.trim(),
     uuid: document.getElementById('bfUuid').value.trim(),
     access_token: document.getElementById('bfToken').value.trim(),
-    server_host: document.getElementById('bfSrvHost').value.trim(),
-    server_port: parseInt(document.getElementById('bfSrvPort').value || '25565', 10),
     proxy_string: document.getElementById('bfProxy').value.trim(),
-    role: document.getElementById('bfRole').value,
-    supply_mode: document.getElementById('bfSupplyMode').value,
-    jvm_xmx: document.getElementById('bfXmx').value,
-    max_fps: fps, render_distance: rd, resolution: resStr || '640x360', start_now: true, restart: true,
   };
-  const msg = document.getElementById('bfMsg');
   if (!payload.username && !(payload.account_mode === 'msa' && payload.access_token)) {
-    msg.style.color = 'var(--red)';
-    msg.textContent = 'Username required (or paste a valid MSA token to auto-fill).';
-    return;
+    msg.style.color = 'var(--rose)'; msg.textContent = 'Username or valid MSA token required.'; return;
   }
   msg.style.color = 'var(--muted)'; msg.textContent = editId ? 'Updating...' : 'Launching...';
   const res = editId
     ? await api(`/api/bots/${encodeURIComponent(editId)}`, { method: 'PUT', body: JSON.stringify(payload) })
     : await api('/api/bots', { method: 'POST', body: JSON.stringify(payload) });
   if (res.ok) {
-    msg.style.color = 'var(--green)';
-    msg.textContent = editId ? `Updated ${res.bot.username}.` : `Launched ${res.bot.username}!`;
+    showToast(editId ? `Updated ${res.bot.username}` : `Launched ${res.bot.username}`, 'ok');
     overlayDismissed = false;
     await refreshBots(false);
-    selectBot(res.bot.id, true);
-    resetBotForm();
+    selectBot(res.bot.id, currentView === 'studio');
+    closeBotModal();
   } else {
-    msg.style.color = 'var(--red)'; msg.textContent = res.error || 'Failed';
+    msg.style.color = 'var(--rose)'; msg.textContent = res.error || 'Failed';
   }
-}
-async function botPower(id, action) {
-  overlayDismissed = false;
-  await api(`/api/bots/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
-  await refreshBots(false);
-  if (id === activeBotId && action !== 'stop') setTimeout(reloadVnc, 1800);
-}
-function activeBotPower(action) { if (activeBotId) botPower(activeBotId, action); }
-function syncOneClickSelectors() {
-  const lSel = document.getElementById('ocLeaderSelect');
-  const wSel = document.getElementById('ocWorkerSelect');
-  if (!lSel || !wSel) return;
-  const prevL = lSel.value;
-  const prevW = wSel.value;
-  lSel.innerHTML = '';
-  wSel.innerHTML = '';
-  for (const b of bots) {
-    const label = `${b.username}${b.mc_running ? ' (ON)' : ' (OFF)'}`;
-    const o1 = document.createElement('option'); o1.value = b.id; o1.textContent = label; lSel.appendChild(o1);
-    const o2 = document.createElement('option'); o2.value = b.id; o2.textContent = label; wSel.appendChild(o2);
-  }
-  const defLeader = bots.find(b => b.id === prevL)
-    || bots.find(b => (b.role || '').toLowerCase() === 'leader' && b.mc_running)
-    || bots.find(b => (b.role || '').toLowerCase() === 'leader')
-    || bots.find(b => b.mc_running)
-    || bots[0];
-  const defWorker = bots.find(b => b.id === prevW && (!defLeader || b.id !== defLeader.id))
-    || bots.find(b => (b.role || '').toLowerCase() === 'worker' && b.mc_running && (!defLeader || b.id !== defLeader.id))
-    || bots.find(b => (b.role || '').toLowerCase() === 'worker' && (!defLeader || b.id !== defLeader.id))
-    || bots.find(b => b.mc_running && (!defLeader || b.id !== defLeader.id))
-    || bots.find(b => !defLeader || b.id !== defLeader.id);
-  if (defLeader) lSel.value = defLeader.id;
-  if (defWorker) wSel.value = defWorker.id;
 }
 
-async function oneClickLaunch2Bot(action = 'start') {
-  const m = document.getElementById('ocLaunchMsg');
-  const btn = document.getElementById('btnOneClickLaunch');
-  const leaderId = document.getElementById('ocLeaderSelect')?.value || '';
-  const workerId = document.getElementById('ocWorkerSelect')?.value || '';
-  if (leaderId && workerId && leaderId === workerId) {
-    m.style.color = 'var(--red)';
-    m.textContent = 'Pick two different bots for Leader and Worker.';
+async function botPower(id, action) {
+  if (demoMode) {
+    const b = bots.find(x => x.id === id);
+    if (b) { b.running = (action !== 'stop'); b.mc_running = (action !== 'stop'); b.rss_mb = b.mc_running ? 1240 : 0; }
+    updateFleetKpis(); renderFleetGrid(); renderTopStrip(); updateActiveHeader();
     return;
   }
-  if (btn) btn.disabled = true;
-  m.style.color = 'var(--muted)';
-  m.textContent = action === 'stop'
-    ? 'Stopping AutoBuilder & Multi-Bot on both bots...'
-    : 'Configuring Leader (Auto-Align + Host, Skip Lava OFF) & connecting Worker (~4s)...';
-  try {
-    const res = await api('/api/autobuild/launch', {
-      method: 'POST',
-      body: JSON.stringify({ action, leader_id: leaderId, worker_id: workerId }),
-    });
-    if (res.ok) {
-      m.style.color = 'var(--green)';
-      m.textContent = action === 'stop'
-        ? `Stopped both: ${res.leader} & ${res.worker}.`
-        : `LIVE! Leader ${res.leader} auto-aligned & hosting -> Worker ${res.worker} connected (Skip Lava OFF).`;
-      await refreshBots(false);
-    } else {
-      m.style.color = 'var(--red)';
-      m.textContent = res.error || 'One-Click launch failed.';
-    }
-  } catch (e) {
-    m.style.color = 'var(--red)';
-    m.textContent = e.message || 'One-Click launch error.';
-  } finally {
-    if (btn) btn.disabled = false;
-  }
+  overlayDismissed = false;
+  const res = await api(`/api/bots/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+  if (res.ok === false) { showToast(res.error || 'Action denied', 'err'); return; }
+  await refreshBots(false);
+  if (id === activeBotId && action !== 'stop' && currentView === 'studio') setTimeout(reloadVnc, 1600);
+}
+function activeBotPower(action) { if (activeBotId) botPower(activeBotId, action); }
+
+async function deleteBot(id) {
+  if (demoMode) return;
+  if (!confirm(`Delete bot "${id}"?`)) return;
+  await api(`/api/bots/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  selectedIds.delete(id);
+  showToast(`Deleted ${id}`, 'ok');
+  await refreshBots(true);
 }
 
-async function startOvernight2Bot() {
-  const m = document.getElementById('ovLanMsg');
-  m.style.color = 'var(--muted)';
-  m.textContent = 'Starting local 1.21.11 LAN world & launching MalikHu + biwi (~15-30s)...';
-  try {
-    const res = await api('/api/overnight/start', { method: 'POST', body: JSON.stringify({ build_layers: 30, bot_xmx: '4G' }) });
-    if (res.ok) {
-      m.style.color = 'var(--green)';
-      m.textContent = `LIVE! Building ${res.schematic} (30 layers) with MalikHu + biwi.`;
-      overlayDismissed = false;
-      await refreshBots(false);
-      selectBot('malikhu', true);
-    } else {
-      m.style.color = 'var(--red)';
-      m.textContent = res.error || 'Failed to start overnight build.';
-    }
-  } catch (e) {
-    m.style.color = 'var(--red)';
-    m.textContent = e.message || 'Error starting overnight build.';
+// =========================================================
+// AUTO-BUILD, OVERNIGHT, MOVEMENT, TERMINAL, PROXY, VAULT, LOGS
+// =========================================================
+function syncOneClickSelectors() {
+  const lSel = document.getElementById('ocLeaderSelect'), wSel = document.getElementById('ocWorkerSelect');
+  if (!lSel || !wSel) return;
+  const prevL = lSel.value, prevW = wSel.value;
+  lSel.innerHTML = ''; wSel.innerHTML = '';
+  for (const b of bots) {
+    const lbl = `${b.username}${b.mc_running ? ' (ON)' : ' (OFF)'}`;
+    lSel.add(new Option(lbl, b.id)); wSel.add(new Option(lbl, b.id));
   }
+  const defL = bots.find(b => b.id === prevL) || bots.find(b => (b.role||'').toLowerCase() === 'leader') || bots[0];
+  const defW = bots.find(b => b.id === prevW && (!defL || b.id !== defL.id)) || bots.find(b => (b.role||'').toLowerCase() === 'worker' && (!defL || b.id !== defL.id)) || bots.find(b => !defL || b.id !== defL.id);
+  if (defL) lSel.value = defL.id;
+  if (defW) wSel.value = defW.id;
+}
+async function oneClickLaunch2Bot(action = 'start') {
+  if (demoMode) { showToast(`Preview: One-Click ${action}`, 'info'); return; }
+  const m = document.getElementById('ocLaunchMsg'), btn = document.getElementById('btnOneClickLaunch');
+  const leaderId = document.getElementById('ocLeaderSelect')?.value || '', workerId = document.getElementById('ocWorkerSelect')?.value || '';
+  if (leaderId && workerId && leaderId === workerId) { m.style.color = 'var(--rose)'; m.textContent = 'Pick two different bots.'; return; }
+  if (btn) btn.disabled = true;
+  m.style.color = 'var(--muted)'; m.textContent = action === 'stop' ? 'Stopping...' : 'Configuring Leader & Worker...';
+  try {
+    const res = await api('/api/autobuild/launch', { method: 'POST', body: JSON.stringify({ action, leader_id: leaderId, worker_id: workerId }) });
+    m.style.color = res.ok ? 'var(--emerald)' : 'var(--rose)';
+    m.textContent = res.ok ? (action === 'stop' ? `Stopped ${res.leader} & ${res.worker}.` : `LIVE! ${res.leader} -> ${res.worker}`) : (res.error || 'Failed');
+  } catch (e) { m.style.color = 'var(--rose)'; m.textContent = e.message; }
+  finally { if (btn) btn.disabled = false; }
+}
+async function startOvernight2Bot() {
+  if (demoMode) return;
+  const m = document.getElementById('ovLanMsg'); m.style.color = 'var(--muted)'; m.textContent = 'Starting local LAN world...';
+  const res = await api('/api/overnight/start', { method: 'POST', body: JSON.stringify({ build_layers: 30, bot_xmx: '4G' }) });
+  m.style.color = res.ok ? 'var(--emerald)' : 'var(--rose)';
+  m.textContent = res.ok ? 'Overnight LAN build LIVE!' : (res.error || 'Failed');
+  await refreshBots(false);
 }
 async function refreshOvernightTelemetry() {
   try {
     const res = await api('/api/overnight/status');
-    const badge = document.getElementById('ovLanBadge');
-    const box = document.getElementById('ovTelemetry');
-    if (!res || !res.ok || !badge || !box) return;
+    const badge = document.getElementById('ovLanBadge'), box = document.getElementById('ovTelemetry');
+    if (!res?.ok || !badge || !box) return;
     badge.textContent = res.lan_running ? `LAN LIVE :${res.port}` : `127.0.0.1:${res.port}`;
     badge.style.color = res.lan_running ? '#6ee7b7' : 'var(--muted)';
     const t = res.telemetry || {};
-    const fmt = (label, e) => {
-      if (!e) return '';
-      if (e.layerY === undefined) return `${label}: ${e.mc_running ? 'booting...' : 'stopped'}`;
-      const lk = e.link ? 'LINK OK' : 'NO LINK';
-      return `${label}: L${e.relY} (Y=${e.layerY}) | built=${e.built} | acts=${e.acts} | ${e.state} | ${lk}`;
-    };
+    const fmt = (l, e) => !e ? '' : (e.layerY === undefined ? `${l}: ${e.mc_running ? 'booting...' : 'stopped'}` : `${l}: L${e.relY} (Y=${e.layerY}) | built=${e.built} | ${e.state}`);
     const lines = [fmt('HOST', t.host), fmt('WORK', t.worker)].filter(Boolean);
-    if (res.lan_running || (t.host && t.host.layerY !== undefined)) {
-      box.style.display = 'block';
-      box.textContent = lines.join('\n');
-      box.style.whiteSpace = 'pre-line';
-    } else {
-      box.style.display = 'none';
-    }
+    box.style.display = (res.lan_running || (t.host && t.host.layerY !== undefined)) ? 'block' : 'none';
+    box.textContent = lines.join('\n'); box.style.whiteSpace = 'pre-line';
   } catch (_) {}
 }
 async function stopOvernight2Bot() {
-  const m = document.getElementById('ovLanMsg');
-  m.style.color = 'var(--muted)';
-  m.textContent = 'Stopping local LAN world & bots...';
+  if (demoMode) return;
   await api('/api/overnight/stop', { method: 'POST', body: '{}' });
-  m.style.color = 'var(--muted)';
-  m.textContent = 'Local LAN world stopped.';
+  document.getElementById('ovLanMsg').textContent = 'Local LAN stopped.';
   await refreshBots(false);
-  await refreshOvernightTelemetry();
-}
-async function deleteBot(id) {
-  if (!confirm(`Delete bot "${id}"?`)) return;
-  await api(`/api/bots/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  await refreshBots(true);
 }
 
-// Movement
 async function moveAct(payload) {
-  if (!activeBotId) return;
+  if (!activeBotId || demoMode) return;
   try { await api('/api/move', { method: 'POST', body: JSON.stringify({ bot_id: activeBotId, ...payload }) }); } catch (_) {}
 }
 function look(sx, sy) { const step = parseInt(document.getElementById('lookStep').value || '110', 10); moveAct({ action: 'look', dx: sx * step, dy: sy * step }); }
@@ -1437,8 +2259,7 @@ function toggleHold(key, btn) { heldToggles[key] = !heldToggles[key]; btn.classL
 function toggleKbdCapture() {
   kbdCapture = !kbdCapture;
   const b = document.getElementById('btnKbdCapture');
-  b.textContent = kbdCapture ? 'KBD: ON' : 'KBD: OFF';
-  b.classList.toggle('active', kbdCapture);
+  b.textContent = kbdCapture ? 'KBD: ON' : 'KBD: OFF'; b.classList.toggle('active', kbdCapture);
 }
 const kbdMap = { KeyW:'w', KeyA:'a', KeyS:'s', KeyD:'d', Space:'space', ShiftLeft:'shift', ControlLeft:'ctrl', KeyE:'e', Escape:'esc' };
 window.addEventListener('keydown', e => {
@@ -1457,16 +2278,15 @@ document.querySelectorAll('.hold-key').forEach(btn => {
   btn.addEventListener('pointercancel', stop); btn.addEventListener('pointerleave', e => { if (btn.classList.contains('active')) stop(e); });
 });
 
-// Commands & Macros
 function appendTerm(text, cls = 'c-dim') {
   const box = document.getElementById('cmdOutput');
-  const div = document.createElement('div');
-  div.className = cls; div.textContent = text;
+  const div = document.createElement('div'); div.className = cls; div.textContent = text;
   box.appendChild(div); box.scrollTop = box.scrollHeight;
 }
 async function runCmd(cmd, forceIngame = false) {
   if (!activeBotId) return;
   appendTerm(`(${activeBotId}) > ${cmd}`, 'c-cmd');
+  if (demoMode) { appendTerm('[Preview] Sent.', 'c-ok'); return; }
   try {
     const res = await api('/api/command', { method: 'POST', body: JSON.stringify({ bot_id: activeBotId, command: cmd, in_game: forceIngame }) });
     appendTerm(res.output || JSON.stringify(res), res.ok ? 'c-ok' : 'c-err');
@@ -1475,8 +2295,7 @@ async function runCmd(cmd, forceIngame = false) {
   } catch (e) { appendTerm('Error: ' + e.message, 'c-err'); }
 }
 function sendCmdInput() {
-  const inp = document.getElementById('cmdInput');
-  const v = inp.value.trim(); if (!v) return; inp.value = '';
+  const inp = document.getElementById('cmdInput'); const v = inp.value.trim(); if (!v) return; inp.value = '';
   runCmd(v, document.getElementById('forceIngame').checked);
 }
 async function quickPing() { document.getElementById('pillPing').textContent = '...'; await runCmd('/ping'); }
@@ -1488,23 +2307,21 @@ function renderMacros() {
     const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = m.label; b.title = m.command;
     b.onclick = () => runCmd(m.command);
     const x = document.createElement('button'); x.className = 'btn sm chip-x'; x.textContent = '×';
-    x.onclick = async () => { macros.splice(idx, 1); await api('/api/macros', { method: 'POST', body: JSON.stringify({ macros }) }); renderMacros(); };
+    x.onclick = async () => { macros.splice(idx, 1); if (!demoMode) await api('/api/macros', { method: 'POST', body: JSON.stringify({ macros }) }); renderMacros(); };
     w.appendChild(b); w.appendChild(x); el.appendChild(w);
   });
 }
 async function addMacro() {
-  const lbl = document.getElementById('newMacroLabel').value.trim();
-  const cmd = document.getElementById('newMacroCmd').value.trim();
+  const lbl = document.getElementById('newMacroLabel').value.trim(), cmd = document.getElementById('newMacroCmd').value.trim();
   if (!lbl || !cmd) return;
   macros.push({ label: lbl, command: cmd });
-  await api('/api/macros', { method: 'POST', body: JSON.stringify({ macros }) });
+  if (!demoMode) await api('/api/macros', { method: 'POST', body: JSON.stringify({ macros }) });
   document.getElementById('newMacroLabel').value = ''; document.getElementById('newMacroCmd').value = '';
   renderMacros();
 }
 
-// Proxy
 async function loadProxyForm() {
-  if (!activeBotId) return;
+  if (!activeBotId || demoMode) return;
   try {
     const p = (await api(`/api/proxy?bot_id=${encodeURIComponent(activeBotId)}`)).proxy;
     document.getElementById('pxEnabled').checked = !!p.enabled;
@@ -1527,20 +2344,22 @@ function collectProxyPayload(reconnect = false) {
   return p;
 }
 async function testProxy() {
+  if (demoMode) return;
   const msg = document.getElementById('proxyMsg'); msg.style.color = 'var(--muted)'; msg.textContent = 'Testing...';
   const res = await api('/api/proxy/test', { method: 'POST', body: JSON.stringify(collectProxyPayload(false)) });
-  if (res.ok) { msg.style.color = 'var(--green)'; msg.textContent = `OK: ${res.ping_ms} ms -> ${res.target} via ${res.via}`; document.getElementById('pillPing').textContent = `${res.ping_ms} ms`; }
-  else { msg.style.color = 'var(--red)'; msg.textContent = `FAILED: ${res.error}`; }
+  if (res.ok) { msg.style.color = 'var(--emerald)'; msg.textContent = `OK: ${res.ping_ms} ms -> ${res.target}`; document.getElementById('pillPing').textContent = `${res.ping_ms} ms`; }
+  else { msg.style.color = 'var(--rose)'; msg.textContent = `FAILED: ${res.error}`; }
 }
 async function saveProxy(reconnect) {
+  if (demoMode) return;
   const msg = document.getElementById('proxyMsg');
   const res = await api('/api/proxy', { method: 'POST', body: JSON.stringify(collectProxyPayload(reconnect)) });
-  if (res.ok) { document.getElementById('pxString').value = ''; msg.style.color = 'var(--green)'; msg.textContent = reconnect ? 'Saved & reconnecting.' : 'Saved.'; refreshBots(false); loadProxyForm(); }
-  else { msg.style.color = 'var(--red)'; msg.textContent = res.error || 'Failed'; }
+  if (res.ok) { document.getElementById('pxString').value = ''; msg.style.color = 'var(--emerald)'; msg.textContent = reconnect ? 'Saved & reconnecting.' : 'Saved.'; refreshBots(false); loadProxyForm(); }
+  else { msg.style.color = 'var(--rose)'; msg.textContent = res.error || 'Failed'; }
 }
 
-// Files
 async function loadFiles() {
+  if (demoMode || !isAdminRole()) return;
   try {
     const data = await api('/api/files');
     renderFileList('mods', data.mods || [], 'modsList');
@@ -1553,24 +2372,20 @@ function renderFileList(kind, items, elId) {
   el.innerHTML = '';
   for (const item of items) {
     const row = document.createElement('div'); row.className = 'row-between';
-    row.style.cssText = 'padding:6px 8px;background:rgba(5,8,15,0.7);border:1px solid var(--border);border-radius:8px;';
+    row.style.cssText = 'padding:6px 9px;background:#070a12;border:1px solid var(--border);border-radius:8px;';
     const mb = (item.size_bytes / (1024 * 1024)).toFixed(2);
-    row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;">${item.name} <span style="color:var(--dim)">(${mb} MB)</span></span>`;
-    const del = document.createElement('button'); del.className = 'btn sm danger'; del.textContent = 'Del';
-    del.onclick = async () => { if (!confirm(`Delete ${kind}/${item.name}?`)) return; await api('/api/files/delete', { method: 'POST', body: JSON.stringify({ kind, name: item.name }) }); loadFiles(); };
+    row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;font-family:var(--mono);font-size:11.5px;">${escapeHtml(item.name)} <span style="color:var(--dim)">(${mb} MB)</span></span>`;
+    const del = document.createElement('button'); del.className = 'btn xs danger'; del.textContent = 'Del';
+    del.onclick = async () => { if (demoMode || !confirm(`Delete ${kind}/${item.name}?`)) return; await api('/api/files/delete', { method: 'POST', body: JSON.stringify({ kind, name: item.name }) }); loadFiles(); };
     row.appendChild(del); el.appendChild(row);
   }
 }
 function uploadManagedFile() {
-  const kind = document.getElementById('uploadKind').value;
-  const inp = document.getElementById('uploadFile');
-  const msg = document.getElementById('uploadMsg');
-  const track = document.getElementById('uploadTrack');
-  const bar = document.getElementById('uploadBar');
-  if (!inp.files?.length) { msg.style.color = 'var(--red)'; msg.textContent = 'Choose a file first.'; return; }
+  if (demoMode || !isAdminRole()) return;
+  const kind = document.getElementById('uploadKind').value, inp = document.getElementById('uploadFile'), msg = document.getElementById('uploadMsg'), track = document.getElementById('uploadTrack'), bar = document.getElementById('uploadBar');
+  if (!inp.files?.length) { msg.style.color = 'var(--rose)'; msg.textContent = 'Choose a file first.'; return; }
   const file = inp.files[0];
-  track.style.display = 'block'; bar.style.width = '0%';
-  msg.style.color = 'var(--muted)'; msg.textContent = `Uploading ${file.name} (0%)...`;
+  track.style.display = 'block'; bar.style.width = '0%'; msg.style.color = 'var(--muted)'; msg.textContent = `Uploading ${file.name} (0%)...`;
   const xhr = new XMLHttpRequest();
   xhr.open('POST', `/api/files/upload?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(file.name)}`, true);
   xhr.setRequestHeader('Content-Type', 'application/octet-stream');
@@ -1578,17 +2393,16 @@ function uploadManagedFile() {
   xhr.onload = () => {
     try {
       const data = JSON.parse(xhr.responseText || '{}');
-      if (xhr.status === 200 && data.ok) { bar.style.width = '100%'; msg.style.color = 'var(--green)'; msg.textContent = `Uploaded ${data.name} to ${data.kind}/`; inp.value = ''; loadFiles(); }
-      else { msg.style.color = 'var(--red)'; msg.textContent = data.error || `HTTP ${xhr.status}`; }
-    } catch (_) { msg.style.color = 'var(--red)'; msg.textContent = `Upload failed (HTTP ${xhr.status})`; }
+      if (xhr.status === 200 && data.ok) { bar.style.width = '100%'; msg.style.color = 'var(--emerald)'; msg.textContent = `Uploaded ${data.name}`; inp.value = ''; loadFiles(); }
+      else { msg.style.color = 'var(--rose)'; msg.textContent = data.error || `HTTP ${xhr.status}`; }
+    } catch (_) { msg.style.color = 'var(--rose)'; msg.textContent = `Upload failed`; }
   };
-  xhr.onerror = () => { msg.style.color = 'var(--red)'; msg.textContent = 'Network error.'; };
+  xhr.onerror = () => { msg.style.color = 'var(--rose)'; msg.textContent = 'Network error.'; };
   xhr.send(file);
 }
 
-// Logs
 async function fetchLogs() {
-  if (!activeBotId) return;
+  if (!activeBotId || demoMode) return;
   const src = document.getElementById('logSource').value;
   try {
     const res = await api(`/api/logs?bot_id=${encodeURIComponent(activeBotId)}&source=${encodeURIComponent(src)}&lines=140`);
@@ -1598,119 +2412,68 @@ async function fetchLogs() {
   } catch (_) {}
 }
 
-
-// --- Native Play Mode (Pointer Lock + 60Hz WebSocket Input Stream) ---
-let playWs = null;
-let playActive = false;
-let pendingDx = 0;
-let pendingDy = 0;
-let rafScheduled = false;
-
+// =========================================================
+// NATIVE PLAY MODE (Pointer Lock + 60Hz WS Input Stream)
+// =========================================================
+let playWs = null, playActive = false, pendingDx = 0, pendingDy = 0, rafScheduled = false;
 function toggleDock() {
-  const shell = document.querySelector('.shell');
-  const collapsed = shell.classList.toggle('collapsed');
-  document.getElementById('btnToggleDock').textContent = collapsed ? 'Show Panel' : 'Full Screen';
+  const collapsed = document.getElementById('studioShell').classList.toggle('collapsed');
+  document.getElementById('btnToggleDock').textContent = collapsed ? 'Show Panel' : 'Expand';
 }
-
-function sendPlayMsg(obj) {
-  if (playWs && playWs.readyState === WebSocket.OPEN) {
-    playWs.send(JSON.stringify(obj));
-  }
-}
-
+function sendPlayMsg(obj) { if (playWs && playWs.readyState === WebSocket.OPEN) playWs.send(JSON.stringify(obj)); }
 function flushMouseDelta() {
   rafScheduled = false;
   if (!playActive) { pendingDx = 0; pendingDy = 0; return; }
   if (pendingDx !== 0 || pendingDy !== 0) {
     const sens = parseFloat(document.getElementById('mouseSens').value || '1.0');
-    const dx = Math.round(pendingDx * sens);
-    const dy = Math.round(pendingDy * sens);
+    const dx = Math.round(pendingDx * sens), dy = Math.round(pendingDy * sens);
     pendingDx = 0; pendingDy = 0;
     if (dx || dy) sendPlayMsg({ t: 'm', dx, dy });
   }
 }
-
 function enterPlayMode() {
-  if (!activeBotId) return;
+  if (!activeBotId || demoMode) { if (demoMode) showToast('Play Mode connects to /ws/input when deployed.', 'info'); return; }
   dismissOverlay();
   const layer = document.getElementById('playCaptureLayer');
-  layer.classList.add('active');
-  layer.focus();
+  layer.classList.add('active'); layer.focus();
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   if (playWs) { try { playWs.close(); } catch (_) {} }
   playWs = new WebSocket(`${proto}//${location.host}/ws/input/${encodeURIComponent(activeBotId)}`);
-  playWs.onopen = () => {
-    playActive = true;
-    document.getElementById('playHudBanner').classList.add('show');
-    document.getElementById('btnPlayMode').textContent = 'Play Mode: ON';
-    document.getElementById('btnPlayMode').classList.add('active');
-  };
+  playWs.onopen = () => { playActive = true; document.getElementById('playHudBanner').classList.add('show'); document.getElementById('btnPlayMode').textContent = 'Play Mode: ON'; document.getElementById('btnPlayMode').classList.add('active'); };
   playWs.onclose = () => exitPlayMode(true);
   layer.requestPointerLock?.();
 }
-
 function exitPlayMode(fromClose = false) {
-  playActive = false;
-  pendingDx = 0; pendingDy = 0;
+  playActive = false; pendingDx = 0; pendingDy = 0;
   document.getElementById('playCaptureLayer').classList.remove('active');
   document.getElementById('playHudBanner').classList.remove('show');
-  document.getElementById('btnPlayMode').textContent = 'Play Mode (Lock Mouse)';
+  document.getElementById('btnPlayMode').textContent = 'Play Mode';
   document.getElementById('btnPlayMode').classList.remove('active');
   if (document.pointerLockElement) document.exitPointerLock?.();
-  if (!fromClose && playWs) {
-    try { sendPlayMsg({ t: 'rel' }); playWs.close(); } catch (_) {}
-  }
+  if (!fromClose && playWs) { try { sendPlayMsg({ t: 'rel' }); playWs.close(); } catch (_) {} }
   playWs = null;
 }
-
 document.addEventListener('pointerlockchange', () => {
-  const locked = document.pointerLockElement === document.getElementById('playCaptureLayer');
-  if (!locked && playActive) exitPlayMode();
+  if (document.pointerLockElement !== document.getElementById('playCaptureLayer') && playActive) exitPlayMode();
 });
-
 const playLayer = document.getElementById('playCaptureLayer');
 playLayer.addEventListener('contextmenu', e => e.preventDefault());
 playLayer.addEventListener('mousemove', e => {
   if (!playActive) return;
-  pendingDx += e.movementX || 0;
-  pendingDy += e.movementY || 0;
-  if (!rafScheduled) {
-    rafScheduled = true;
-    requestAnimationFrame(flushMouseDelta);
-  }
+  pendingDx += e.movementX || 0; pendingDy += e.movementY || 0;
+  if (!rafScheduled) { rafScheduled = true; requestAnimationFrame(flushMouseDelta); }
 });
-playLayer.addEventListener('mousedown', e => {
-  if (!playActive) return;
-  e.preventDefault();
-  sendPlayMsg({ t: 'md', b: e.button });
-});
-playLayer.addEventListener('mouseup', e => {
-  if (!playActive) return;
-  e.preventDefault();
-  sendPlayMsg({ t: 'mu', b: e.button });
-});
-playLayer.addEventListener('wheel', e => {
-  if (!playActive) return;
-  e.preventDefault();
-  sendPlayMsg({ t: 'wh', dy: e.deltaY });
-}, { passive: false });
-
+playLayer.addEventListener('mousedown', e => { if (!playActive) return; e.preventDefault(); sendPlayMsg({ t: 'md', b: e.button }); });
+playLayer.addEventListener('mouseup', e => { if (!playActive) return; e.preventDefault(); sendPlayMsg({ t: 'mu', b: e.button }); });
+playLayer.addEventListener('wheel', e => { if (!playActive) return; e.preventDefault(); sendPlayMsg({ t: 'wh', dy: e.deltaY }); }, { passive: false });
 window.addEventListener('keydown', e => {
-  if (e.altKey && e.code === 'KeyP') {
-    e.preventDefault();
-    if (playActive) exitPlayMode(); else enterPlayMode();
-    return;
-  }
-  if (!playActive) return;
-  if (e.code === 'Escape') return; // let browser unlock Pointer Lock cleanly
-  e.preventDefault();
-  if (!e.repeat) sendPlayMsg({ t: 'kd', c: e.code });
+  if (e.altKey && e.code === 'KeyP') { e.preventDefault(); if (playActive) exitPlayMode(); else enterPlayMode(); return; }
+  if (!playActive || e.code === 'Escape') return;
+  e.preventDefault(); if (!e.repeat) sendPlayMsg({ t: 'kd', c: e.code });
 });
 window.addEventListener('keyup', e => {
-  if (!playActive) return;
-  if (e.code === 'Escape') return;
-  e.preventDefault();
-  sendPlayMsg({ t: 'ku', c: e.code });
+  if (!playActive || e.code === 'Escape') return;
+  e.preventDefault(); sendPlayMsg({ t: 'ku', c: e.code });
 });
 
 init();

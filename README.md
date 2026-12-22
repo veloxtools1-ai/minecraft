@@ -1,4 +1,4 @@
-# CorzClient 2.0.1 — Turnkey Render Scale Runner (Minecraft 1.21.11 + Fabric)
+# Builder 2.0.1 — Turnkey Render Scale Runner (Minecraft 1.21.11 + Fabric)
 
 Full, genuine Minecraft 1.21.11 + Fabric `0.19.5` + Fabric API `0.141.6+1.21.11` + verified `corz-client-2.0.1.jar` inside a real focused X11 desktop (`Xvfb 1280x720x24` + `openbox` + `xdotool` focus keeper) with a built-in **Web Command Panel**.
 

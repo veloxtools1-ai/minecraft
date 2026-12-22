@@ -43,6 +43,10 @@ services:
         value: "true"
       - key: PANEL_PASSWORD
         sync: false
+      - key: CLIENT_PASSWORD
+        sync: false
+      - key: CLIENT_MAX_INSTANCES
+        value: "10"
       - key: CORZ_ROLE
         value: leader
       - key: EXTRA_JVM_ARGS

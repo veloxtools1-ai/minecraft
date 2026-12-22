@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CorzClient Multi-Bot Web Command Panel (Zero-dependency Python 3 stdlib asyncio).
+Builder Multi-Bot Web Command Panel (Zero-dependency Python 3 stdlib asyncio).
 - Manages 1..N live Minecraft 1.21.11 Fabric bots inside one Render service via BotManager
 - Reverse-proxies /novnc/<bot_id>/* (HTTP with Connection: close + transparent WebSocket Upgrade)
 - Controls per-bot movement, camera look, clicks, hotbar, and chat via xdotool
@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import signal
 import socket
@@ -56,29 +57,148 @@ DEFAULT_MACROS = [
 ]
 
 
+def get_admin_email() -> str:
+    return (os.environ.get("ADMIN_EMAIL") or "saimmajeed2010@gmail.com").strip().lower()
+
+
+def get_admin_password() -> str:
+    return (os.environ.get("ADMIN_PASSWORD") or "Mine123@").strip()
+
+
 def get_panel_password() -> str:
-    return (os.environ.get("PANEL_PASSWORD") or os.environ.get("VNC_PASSWORD") or "").strip()
+    return (
+        os.environ.get("CLIENT_PASSWORD")
+        or os.environ.get("PANEL_PASSWORD")
+        or os.environ.get("VNC_PASSWORD")
+        or ""
+    ).strip()
+
+
+# --- Persistent Role & Quota Access Control (Admin vs Shared Client) ---
+def _access_cfg_path() -> str:
+    return os.path.join(bm.get_storage_root(), "access_control.json")
+
+
+def _default_access_cfg() -> dict[str, Any]:
+    env_pw = get_panel_password()
+    try:
+        env_max = max(0, min(20, int(os.environ.get("CLIENT_MAX_INSTANCES", "10"))))
+    except ValueError:
+        env_max = 10
+    return {
+        "client_enabled": True,
+        "client_password": env_pw,
+        "client_max_instances": env_max,
+        "client_session_version": 1,
+        "client_allow_logs": False,
+        "client_allow_overnight": False,
+    }
+
+
+def load_access_cfg() -> dict[str, Any]:
+    base = _default_access_cfg()
+    p = _access_cfg_path()
+    if os.path.isfile(p):
+        try:
+            raw = json.load(open(p, "r", encoding="utf-8"))
+            if isinstance(raw, dict):
+                base.update(raw)
+        except Exception:
+            pass
+    base["client_max_instances"] = max(0, min(20, int(base.get("client_max_instances", 10) or 0)))
+    base["client_session_version"] = max(1, int(base.get("client_session_version", 1) or 1))
+    base["client_enabled"] = bool(base.get("client_enabled", True))
+    base["client_password"] = str(base.get("client_password") or "").strip()
+    base["client_allow_logs"] = bool(base.get("client_allow_logs", False))
+    base["client_allow_overnight"] = bool(base.get("client_allow_overnight", False))
+    return base
+
+
+def save_access_cfg(cfg: dict[str, Any]) -> dict[str, Any]:
+    cur = load_access_cfg()
+    if "client_enabled" in cfg:
+        cur["client_enabled"] = bool(cfg["client_enabled"])
+    if "client_password" in cfg:
+        new_pw = str(cfg["client_password"] or "").strip()
+        if new_pw and new_pw != cur.get("client_password"):
+            cur["client_password"] = new_pw
+            cur["client_session_version"] = int(cur.get("client_session_version", 1)) + 1
+    if "client_max_instances" in cfg:
+        cur["client_max_instances"] = max(0, min(20, int(cfg["client_max_instances"])))
+    if "client_allow_logs" in cfg:
+        cur["client_allow_logs"] = bool(cfg["client_allow_logs"])
+    if "client_allow_overnight" in cfg:
+        cur["client_allow_overnight"] = bool(cfg["client_allow_overnight"])
+    if cfg.get("_revoke_client"):
+        cur["client_session_version"] = int(cur.get("client_session_version", 1)) + 1
+    p = _access_cfg_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(cur, f, indent=2)
+    os.replace(p + ".tmp", p)
+    return cur
+
+
+def make_role_token(role: str, secret_pw: str, version: int = 1) -> str:
+    payload = f"{role}:{version}:{secret_pw}".encode("utf-8")
+    sig = hmac.new(SESSION_SECRET, payload, hashlib.sha256).hexdigest()
+    return f"{role}.{version}.{sig}"
 
 
 def make_session_token(password: str) -> str:
-    return hmac.new(SESSION_SECRET, password.encode("utf-8"), hashlib.sha256).hexdigest()
+    return make_role_token("admin", password, 1)
 
 
-def is_authenticated(headers: dict[str, str]) -> bool:
-    pw = get_panel_password()
-    if not pw:
-        return True
-    expected = make_session_token(pw)
+def _extract_session_token(headers: dict[str, str]) -> str:
     tok = headers.get("x-panel-token", "").strip()
-    if tok and hmac.compare_digest(tok, expected):
-        return True
+    if tok:
+        return tok
     cookie_hdr = headers.get("cookie", "")
     for part in cookie_hdr.split(";"):
         if "=" in part:
             k, v = part.strip().split("=", 1)
-            if k == "corz_panel_session" and hmac.compare_digest(v.strip(), expected):
-                return True
-    return False
+            if k == "builder_panel_session":
+                return v.strip()
+    return ""
+
+
+def get_session_role(headers: dict[str, str]) -> str | None:
+    tok = _extract_session_token(headers)
+    if tok:
+        expected_admin = make_role_token("admin", get_admin_email() + ":" + get_admin_password(), 1)
+        if hmac.compare_digest(tok, expected_admin):
+            return "admin"
+        cfg = load_access_cfg()
+        if cfg["client_enabled"] and cfg["client_password"]:
+            expected_client = make_role_token("client", cfg["client_password"], cfg["client_session_version"])
+            if hmac.compare_digest(tok, expected_client):
+                return "client"
+    return None
+
+
+def is_authenticated(headers: dict[str, str]) -> bool:
+    return get_session_role(headers) is not None
+
+
+_SENSITIVE_ASSET_RE = re.compile(
+    r"([\w\-\.]+\.(?:jar|litematic|schem|schematic|nbt)|/(?:mods|schematics|corz-autobuilder|corzclient)[^\s\"']*|[\w.-]*corz[\w.-]*)",
+    re.IGNORECASE,
+)
+
+
+def scrub_sensitive_text(text: str) -> str:
+    if not text:
+        return text
+    return _SENSITIVE_ASSET_RE.sub("[protected]", str(text))
+
+
+def sanitize_bot_summary_for_client(summary: dict[str, Any]) -> dict[str, Any]:
+    out = dict(summary)
+    if out.get("last_error"):
+        out["last_error"] = scrub_sensitive_text(str(out["last_error"]))
+    for k in ("game_dir", "mods_dir", "schematics_dir", "overnight_schematic"):
+        out.pop(k, None)
+    return out
 
 
 # --- Macros Persistence ---
@@ -1135,25 +1255,49 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         # 2. Auth endpoints (read small JSON body)
         if path == "/api/auth-status":
-            await send_json(writer, {
-                "auth_required": bool(get_panel_password()),
-                "authenticated": is_authenticated(headers),
-            })
+            role = get_session_role(headers)
+            cfg = load_access_cfg()
+            payload = {
+                "auth_required": True,
+                "authenticated": role is not None,
+                "role": role,
+                "current_instances": len(MANAGER.bots) if MANAGER else 0,
+                "max_instances": None if role == "admin" else cfg["client_max_instances"],
+                "allow_logs": True if role == "admin" else cfg["client_allow_logs"],
+                "allow_overnight": True if role == "admin" else cfg["client_allow_overnight"],
+            }
+            await send_json(writer, payload)
+            return
+
+        if path == "/api/logout" and method == "POST":
+            cookie = "builder_panel_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+            await send_json(writer, {"ok": True}, extra_headers=[("Set-Cookie", cookie)])
+            return
+
+        if path == "/api/admin/login" and method == "POST":
+            body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0) if (0 < content_len <= 65536) else b""
+            data = json.loads(body.decode("utf-8") or "{}")
+            em = str(data.get("email", "")).strip().lower()
+            pw = str(data.get("password", "")).strip()
+            if em and pw and hmac.compare_digest(em, get_admin_email()) and hmac.compare_digest(pw, get_admin_password()):
+                tok = make_role_token("admin", get_admin_email() + ":" + get_admin_password(), 1)
+                cookie = f"builder_panel_session={tok}; Path=/; HttpOnly; SameSite=Lax"
+                await send_json(writer, {"ok": True, "role": "admin"}, extra_headers=[("Set-Cookie", cookie)])
+            else:
+                await send_json(writer, {"ok": False, "error": "Invalid credentials"}, status=401)
             return
 
         if path == "/api/login" and method == "POST":
             body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0) if (0 < content_len <= 65536) else b""
-            pw = get_panel_password()
-            if not pw:
-                await send_json(writer, {"ok": True, "auth_required": False})
-                return
             data = json.loads(body.decode("utf-8") or "{}")
-            if hmac.compare_digest(str(data.get("password", "")).strip(), pw):
-                tok = make_session_token(pw)
-                cookie = f"corz_panel_session={tok}; Path=/; HttpOnly; SameSite=Lax"
-                await send_json(writer, {"ok": True}, extra_headers=[("Set-Cookie", cookie)])
+            supplied = str(data.get("password", "")).strip()
+            cfg = load_access_cfg()
+            if supplied and cfg["client_enabled"] and cfg["client_password"] and hmac.compare_digest(supplied, cfg["client_password"]):
+                tok = make_role_token("client", cfg["client_password"], cfg["client_session_version"])
+                cookie = f"builder_panel_session={tok}; Path=/; HttpOnly; SameSite=Lax"
+                await send_json(writer, {"ok": True, "role": "client", "max_instances": cfg["client_max_instances"]}, extra_headers=[("Set-Cookie", cookie)])
             else:
-                await send_json(writer, {"ok": False, "error": "Invalid password"}, status=401)
+                await send_json(writer, {"ok": False, "error": "Invalid panel password"}, status=401)
             return
 
         # 3. Main Dashboard HTML
@@ -1166,12 +1310,18 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             return
 
         # 4. Auth Gate for everything else
-        if not is_authenticated(headers):
+        role = get_session_role(headers)
+        if not role:
             await send_json(writer, {"ok": False, "error": "Authentication required"}, status=401)
             return
+        is_admin = (role == "admin")
+        access_cfg = load_access_cfg()
 
-        # 5. Streaming File Upload (up to 150 MB, 300s timeout, zero RAM buffering)
+        # 5. Streaming File Upload (ADMIN ONLY — strictly blocks shared client from jars/schematics)
         if path == "/api/files/upload" and method == "POST":
+            if not is_admin:
+                await send_json(writer, {"ok": False, "error": "Access denied"}, status=403)
+                return
             if content_len <= 0 or content_len > 150 * 1024 * 1024:
                 await send_json(writer, {"ok": False, "error": "File size must be between 1 byte and 150 MB"}, status=413)
                 return
@@ -1229,8 +1379,66 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 return
             body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
 
+        # --- HIDDEN ADMIN ACCESS CONTROL (returns 404 to non-admins) ---
+        if path == "/api/admin/access" and method == "GET":
+            if not is_admin:
+                await send_json(writer, {"ok": False, "error": f"Not found: {path}"}, status=404)
+                return
+            files_info = list_managed_files()
+            await send_json(writer, {
+                "ok": True,
+                "config": {
+                    "client_enabled": access_cfg["client_enabled"],
+                    "client_password_set": bool(access_cfg["client_password"]),
+                    "client_max_instances": access_cfg["client_max_instances"],
+                    "client_session_version": access_cfg["client_session_version"],
+                    "client_allow_logs": access_cfg["client_allow_logs"],
+                    "client_allow_overnight": access_cfg["client_allow_overnight"],
+                },
+                "stats": {
+                    "current_instances": len(MANAGER.bots),
+                    "running_instances": sum(1 for b in MANAGER.bots.values() if b.mc_proc and b.mc_proc.poll() is None),
+                    "mods_count": len(files_info.get("mods", [])),
+                    "schematics_count": len(files_info.get("schematics", [])),
+                },
+            })
+            return
+
+        if path == "/api/admin/access" and method == "POST":
+            if not is_admin:
+                await send_json(writer, {"ok": False, "error": f"Not found: {path}"}, status=404)
+                return
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                updated = save_access_cfg(data)
+                await send_json(writer, {
+                    "ok": True,
+                    "config": {
+                        "client_enabled": updated["client_enabled"],
+                        "client_password_set": bool(updated["client_password"]),
+                        "client_max_instances": updated["client_max_instances"],
+                        "client_session_version": updated["client_session_version"],
+                        "client_allow_logs": updated["client_allow_logs"],
+                        "client_allow_overnight": updated["client_allow_overnight"],
+                    },
+                })
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/revoke-client" and method == "POST":
+            if not is_admin:
+                await send_json(writer, {"ok": False, "error": f"Not found: {path}"}, status=404)
+                return
+            updated = save_access_cfg({"_revoke_client": True})
+            await send_json(writer, {"ok": True, "client_session_version": updated["client_session_version"]})
+            return
+
         # --- OVERNIGHT 2-BOT LOCAL LAN WORLD ---
         if path == "/api/overnight/status" and method == "GET":
+            if not is_admin and not access_cfg["client_allow_overnight"]:
+                await send_json(writer, {"ok": False, "error": "Access denied"}, status=403)
+                return
             await send_json(writer, {
                 "ok": True,
                 "lan_running": MANAGER.lan_server.is_running(),
@@ -1240,6 +1448,9 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             return
 
         if path == "/api/overnight/start" and method == "POST":
+            if not is_admin and not access_cfg["client_allow_overnight"]:
+                await send_json(writer, {"ok": False, "error": "Access denied"}, status=403)
+                return
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
                 res = await MANAGER.start_overnight_2bot(
@@ -1253,6 +1464,9 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             return
 
         if path == "/api/overnight/stop" and method == "POST":
+            if not is_admin and not access_cfg["client_allow_overnight"]:
+                await send_json(writer, {"ok": False, "error": "Access denied"}, status=403)
+                return
             res = await MANAGER.stop_overnight_2bot()
             await send_json(writer, res)
             return
@@ -1360,16 +1574,18 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     }, status=400)
                     return
 
-                await send_json(writer, {
+                resp_obj = {
                     "ok": True,
                     "action": "start",
                     "leader": leader.username,
                     "worker": worker.username,
-                    "leader_cmd": leader_cmd,
-                    "worker_cmd": ".corz worker 127.0.0.1 2",
-                    "leader_res": l_res,
-                    "worker_res": w_res,
-                })
+                }
+                if is_admin:
+                    resp_obj["leader_cmd"] = leader_cmd
+                    resp_obj["worker_cmd"] = ".corz worker 127.0.0.1 2"
+                    resp_obj["leader_res"] = l_res
+                    resp_obj["worker_res"] = w_res
+                await send_json(writer, resp_obj)
             except Exception as exc:
                 await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
             return
@@ -1387,10 +1603,89 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         # --- MULTI-BOT ROUTES ---
         if path == "/api/bots" and method == "GET":
-            await send_json(writer, {"ok": True, "uptime_s": int(time.time() - BOOT_TIME), "bots": MANAGER.list_bots(), "system_mem": bm.get_system_mem()})
+            bot_list = MANAGER.list_bots()
+            if not is_admin:
+                bot_list = [sanitize_bot_summary_for_client(b) for b in bot_list]
+            await send_json(writer, {
+                "ok": True,
+                "uptime_s": int(time.time() - BOOT_TIME),
+                "bots": bot_list,
+                "system_mem": bm.get_system_mem(),
+                "access": {
+                    "role": role,
+                    "max_instances": None if is_admin else access_cfg["client_max_instances"],
+                    "current_instances": len(MANAGER.bots),
+                },
+            })
+            return
+
+        if path == "/api/bots/bulk" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                action = str(data.get("action") or "").strip().lower()
+                bot_ids = [str(x) for x in (data.get("bot_ids") or []) if str(x) in MANAGER.bots]
+                if not bot_ids:
+                    await send_json(writer, {"ok": False, "error": "No valid bots selected"}, status=400)
+                    return
+                results = []
+                if action == "start":
+                    if not is_admin:
+                        already_running = {b.bot_id for b in MANAGER.bots.values() if b.running}
+                        projected = len(already_running.union(bot_ids))
+                        if projected > access_cfg["client_max_instances"]:
+                            await send_json(
+                                writer,
+                                {"ok": False, "error": f"Bulk start exceeds allowed limit ({projected}/{access_cfg['client_max_instances']})."},
+                                status=403,
+                            )
+                            return
+                    for bid in bot_ids:
+                        try:
+                            await MANAGER.bots[bid].start()
+                            results.append({"id": bid, "ok": True})
+                        except Exception as exc:
+                            results.append({"id": bid, "ok": False, "error": str(exc)})
+                        await asyncio.sleep(0.25)
+                elif action == "stop":
+                    for bid in bot_ids:
+                        try:
+                            await MANAGER.bots[bid].stop()
+                            results.append({"id": bid, "ok": True})
+                        except Exception as exc:
+                            results.append({"id": bid, "ok": False, "error": str(exc)})
+                elif action == "restart":
+                    for bid in bot_ids:
+                        try:
+                            await MANAGER.bots[bid].restart_mc()
+                            results.append({"id": bid, "ok": True})
+                        except Exception as exc:
+                            results.append({"id": bid, "ok": False, "error": str(exc)})
+                        await asyncio.sleep(0.25)
+                elif action == "command":
+                    cmd_str = str(data.get("command") or "").strip()
+                    in_game = bool(data.get("in_game", False))
+                    if not cmd_str:
+                        await send_json(writer, {"ok": False, "error": "Command required"}, status=400)
+                        return
+                    for bid in bot_ids:
+                        res = await handle_custom_command(MANAGER.bots[bid], cmd_str, force_ingame=in_game)
+                        results.append({"id": bid, "ok": bool(res.get("ok")), "output": scrub_sensitive_text(str(res.get("output", ""))) if not is_admin else res.get("output", "")})
+                else:
+                    await send_json(writer, {"ok": False, "error": f"Unknown bulk action: {action}"}, status=400)
+                    return
+                await send_json(writer, {"ok": True, "action": action, "count": len(results), "results": results})
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
             return
 
         if path == "/api/bots" and method == "POST":
+            if not is_admin and len(MANAGER.bots) >= access_cfg["client_max_instances"]:
+                await send_json(
+                    writer,
+                    {"ok": False, "error": f"Instance limit reached ({len(MANAGER.bots)}/{access_cfg['client_max_instances']} allowed)."},
+                    status=403,
+                )
+                return
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
                 bot = await MANAGER.create_bot(data)
@@ -1431,6 +1726,15 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
                 return
             if method == "POST" and act == "start":
+                if not is_admin:
+                    running_other = sum(1 for b in MANAGER.bots.values() if b.bot_id != bid and b.running)
+                    if running_other >= access_cfg["client_max_instances"]:
+                        await send_json(
+                            writer,
+                            {"ok": False, "error": f"Active instance limit reached ({running_other}/{access_cfg['client_max_instances']} allowed)."},
+                            status=403,
+                        )
+                        return
                 await bot.start()
                 await send_json(writer, {"ok": True, "bot": bot.public_summary()})
                 return
@@ -1524,10 +1828,16 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             return
 
         if path == "/api/files" and method == "GET":
+            if not is_admin:
+                await send_json(writer, {"ok": False, "error": "Access denied"}, status=403)
+                return
             await send_json(writer, {"ok": True, **list_managed_files()})
             return
 
         if path == "/api/files/delete" and method == "POST":
+            if not is_admin:
+                await send_json(writer, {"ok": False, "error": "Access denied"}, status=403)
+                return
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
                 res = delete_managed_file(str(data.get("kind", "")), str(data.get("name", "")))
@@ -1540,17 +1850,24 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         if path == "/api/logs" and method == "GET":
             bot = resolve_bot()
-            src = (query.get("source") or ["latest"])[0]
+            src_kind = (query.get("source") or ["latest"])[0]
+            if not is_admin:
+                if not access_cfg["client_allow_logs"] or src_kind != "chat":
+                    await send_json(writer, {"ok": False, "error": "Access denied"}, status=403)
+                    return
             ln = int((query.get("lines") or ["100"])[0])
-            fn = (query.get("file") or [""])[0]
+            fn = "" if not is_admin else (query.get("file") or [""])[0]
             st_raw = (query.get("start") or ["-1"])[0]
             st_idx = int(st_raw) if st_raw.lstrip("-").isdigit() else -1
             gr = (query.get("grep") or [""])[0]
+            lines = read_log_tail(bot, src_kind, ln, file_name=fn, start=st_idx, grep=gr)
+            if not is_admin:
+                lines = [scrub_sensitive_text(l) for l in lines]
             await send_json(writer, {
                 "ok": True,
                 "bot_id": bot.bot_id,
-                "source": src,
-                "lines": read_log_tail(bot, src, ln, file_name=fn, start=st_idx, grep=gr),
+                "source": src_kind,
+                "lines": lines,
             })
             return
 
@@ -1593,7 +1910,7 @@ async def main() -> None:
 
     server = await asyncio.start_server(handle_http_client, "0.0.0.0", PORT)
     pw_state = "password-protected" if get_panel_password() else "NO PASSWORD SET (set PANEL_PASSWORD)"
-    print(f"[control-panel] CorzClient Multi-Bot Command Panel listening on 0.0.0.0:{PORT} ({pw_state})", flush=True)
+    print(f"[control-panel] Builder Multi-Bot Command Panel listening on 0.0.0.0:{PORT} ({pw_state})", flush=True)
     async with server:
         await stop_event.wait()
     await MANAGER.stop_all()
