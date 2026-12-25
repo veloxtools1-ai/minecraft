@@ -608,6 +608,11 @@ async function api(url, opts = {}) {
 }
 
 function toggleAdminLogin(showAdmin) {
+  if (!showAdmin && currentRole === 'client') {
+    document.getElementById('authView').classList.add('hidden');
+    document.getElementById('appView').classList.remove('hidden');
+    return;
+  }
   document.getElementById('clientLoginForm').classList.toggle('hidden', showAdmin);
   document.getElementById('adminLoginForm').classList.toggle('hidden', !showAdmin);
   document.getElementById('authSubtitle').textContent = showAdmin
@@ -616,35 +621,53 @@ function toggleAdminLogin(showAdmin) {
   document.getElementById('authErr').textContent = '';
 }
 
+function triggerAdminAccess() {
+  if (currentRole === 'admin') {
+    document.getElementById('authView').classList.add('hidden');
+    document.getElementById('appView').classList.remove('hidden');
+    switchTab('admin');
+    return;
+  }
+  // Works whether logged out OR already logged in as Client!
+  const authHidden = document.getElementById('authView').classList.contains('hidden');
+  const showingAdmin = !authHidden && !document.getElementById('adminLoginForm').classList.contains('hidden');
+  if (showingAdmin && currentRole === 'client') {
+    document.getElementById('authView').classList.add('hidden');
+    document.getElementById('appView').classList.remove('hidden');
+    return;
+  }
+  document.getElementById('appView').classList.add('hidden');
+  document.getElementById('authView').classList.remove('hidden');
+  toggleAdminLogin(!showingAdmin);
+  setTimeout(() => {
+    const em = document.getElementById('adminEmail');
+    if (em && !document.getElementById('adminLoginForm').classList.contains('hidden')) em.focus();
+  }, 50);
+}
+
 let _brandTapCount = 0;
 let _brandTapTimer = null;
 function _handleBrandSecretTap() {
   _brandTapCount++;
   clearTimeout(_brandTapTimer);
-  _brandTapTimer = setTimeout(() => { _brandTapCount = 0; }, 2200);
+  _brandTapTimer = setTimeout(() => { _brandTapCount = 0; }, 2500);
   if (_brandTapCount >= 5) {
     _brandTapCount = 0;
-    if (!currentRole) {
-      const showing = !document.getElementById('adminLoginForm').classList.contains('hidden');
-      toggleAdminLogin(!showing);
-    } else if (currentRole === 'admin') {
-      switchTab('admin');
-    }
+    triggerAdminAccess();
   }
 }
 document.getElementById('authBrandTitle').addEventListener('click', _handleBrandSecretTap);
 document.getElementById('topBrandTitle').addEventListener('click', _handleBrandSecretTap);
 
-// Non-conflicting shortcut Alt+Shift+L (Chrome/Edge hijack Ctrl+Shift+A for Search Tabs)
+// Supports Ctrl+Shift+L, Alt+Shift+L, and Ctrl+Alt+A (works logged out, as Client, or as Admin!)
 window.addEventListener('keydown', e => {
-  if ((e.altKey && e.shiftKey && e.code === 'KeyL') || (e.ctrlKey && e.altKey && e.code === 'KeyA')) {
+  const k = (e.key || '').toLowerCase();
+  const isCtrlShiftL = e.ctrlKey && e.shiftKey && (e.code === 'KeyL' || k === 'l');
+  const isAltShiftL  = e.altKey  && e.shiftKey && (e.code === 'KeyL' || k === 'l');
+  const isCtrlAltA   = e.ctrlKey && e.altKey   && (e.code === 'KeyA' || k === 'a');
+  if (isCtrlShiftL || isAltShiftL || isCtrlAltA) {
     e.preventDefault();
-    if (!currentRole) {
-      const showing = !document.getElementById('adminLoginForm').classList.contains('hidden');
-      toggleAdminLogin(!showing);
-    } else if (currentRole === 'admin') {
-      switchTab('admin');
-    }
+    triggerAdminAccess();
   }
 });
 
@@ -676,6 +699,7 @@ async function doAdminLogin() {
       }),
     });
     await initApp();
+    if (currentRole === 'admin') switchTab('admin');
   } catch (e) {
     document.getElementById('authErr').textContent = e.message;
   }
@@ -725,6 +749,13 @@ async function initApp() {
       return;
     }
     currentRole = auth.role;
+    if (currentRole !== 'admin' && wantsAdminRoute()) {
+      // Even when already signed in as Client, visiting /admin opens Admin Sign In immediately!
+      document.getElementById('appView').classList.add('hidden');
+      document.getElementById('authView').classList.remove('hidden');
+      toggleAdminLogin(true);
+      return;
+    }
     document.getElementById('authView').classList.add('hidden');
     document.getElementById('appView').classList.remove('hidden');
     const pill = document.getElementById('rolePill');
