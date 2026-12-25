@@ -1252,6 +1252,10 @@ class BotManager:
             "host": "127.0.0.1",
             "slot": 2,
             "port": port,
+            "skip_procurement": bool(settings.get("skip_procurement", False)),
+            "order_max_price": int(settings.get("order_max_price", 50000)),
+            "order_outbid": int(settings.get("order_outbid", 1)),
+            "max_shop_confirm_price": int(settings.get("max_shop_confirm_price", 5000000)),
             "settings": settings,
         })
         return {"ok": True, "action": "start", "pair": self.build_pair_summary(pair_id)}
