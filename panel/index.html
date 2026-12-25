@@ -142,6 +142,19 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
   .kpi-grid { grid-template-columns: repeat(2, 1fr); }
   .pair-grid, .grid-2, .bot-row { grid-template-columns: 1fr; }
 }
+.lag-banner{margin:0 0 14px;padding:12px 16px;border-radius:12px;border:1px solid var(--border);font-size:13px;line-height:1.5;display:none}
+.lag-banner.show{display:block}
+.lag-banner.warning{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.5);color:#fbbf24}
+.lag-banner.critical{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.6);color:#fca5a5}
+.lag-banner strong{color:inherit}
+.meter{height:8px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;min-width:70px}
+.meter>div{height:100%;border-radius:6px;background:var(--green);transition:width .4s}
+.meter.warn>div{background:#f59e0b}
+.meter.danger>div{background:#ef4444}
+.mcell{display:flex;flex-direction:column;gap:3px;font-size:12px}
+tr.row-risk td{background:rgba(239,68,68,.08)}
+tr.row-lag td{background:rgba(245,158,11,.07)}
+tr.row-susp td{opacity:.65}
 </style>
 </head>
 <body>
@@ -195,6 +208,7 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
   </div>
 
   <div class="wrap">
+    <div id="lagBanner" class="lag-banner"></div>
     <!-- KPI Strip -->
     <div class="kpi-grid">
       <div class="kpi">
@@ -377,12 +391,60 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
       </div>
 
       <div class="subbox">
-        <h4>Admin Bot Runtime &amp; Live Inspection</h4>
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Real Render Resources (live cgroup CPU &amp; RAM)</h4>
+          <span id="telSource" class="pair-meta"></span>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:10px">
+          <div class="kpi"><div class="kpi-lbl">Render CPU</div><div class="kpi-val" id="telCpu">—</div><div class="kpi-sub" id="telCpuSub"></div><div class="meter" id="telCpuBar"><div style="width:0%"></div></div></div>
+          <div class="kpi"><div class="kpi-lbl">Render RAM</div><div class="kpi-val" id="telRam">—</div><div class="kpi-sub" id="telRamSub"></div><div class="meter" id="telRamBar"><div style="width:0%"></div></div></div>
+          <div class="kpi"><div class="kpi-lbl">CPU Throttling</div><div class="kpi-val" id="telThr">—</div><div class="kpi-sub" id="telThrSub">Render CFS quota</div></div>
+          <div class="kpi"><div class="kpi-lbl">Instances</div><div class="kpi-val" id="telCounts">—</div><div class="kpi-sub" id="telCountsSub"></div></div>
+        </div>
+      </div>
+
+      <div class="subbox">
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">All Instances — Live CPU / RAM / TPS &amp; Full Control</h4>
+          <div class="inline-row">
+            <button class="ghost sm" onclick="loadTelemetry()">Refresh</button>
+            <button class="stop-btn sm" onclick="stopAllBots()">Stop ALL Instances</button>
+          </div>
+        </div>
+        <div style="overflow:auto">
         <table class="tbl">
           <thead>
-            <tr><th>Bot</th><th>Role</th><th>Mode</th><th>Port</th><th>RAM</th><th>Watchdog</th><th>Actions</th></tr>
+            <tr><th>Instance</th><th>State</th><th>Health</th><th>CPU</th><th>RAM</th><th>TPS</th><th>Mode</th><th>Control</th></tr>
           </thead>
-          <tbody id="admBotsTbody"></tbody>
+          <tbody id="admBotsTbody"><tr><td colspan="8" style="color:var(--muted)">Loading live telemetry...</td></tr></tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="subbox" id="orphanBox">
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Old / Untracked Processes Still Running (not shown as instances)</h4>
+          <button class="stop-btn sm" onclick="killAllOrphans()">Kill All Old Processes</button>
+        </div>
+        <table class="tbl">
+          <thead><tr><th>PID</th><th>Type</th><th>Looks like</th><th>CPU</th><th>RAM</th><th>Age</th><th>Command</th><th></th></tr></thead>
+          <tbody id="admOrphansTbody"><tr><td colspan="8" style="color:var(--muted)">None — every running process is a tracked instance.</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="subbox">
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Schematics (uploaded to ALL bots)</h4>
+          <button class="ghost sm" onclick="loadSchematics()">Refresh</button>
+        </div>
+        <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap">
+          <input id="admSchemFile" type="file" accept=".litematic,.schem,.schematic,.nbt" style="max-width:320px" />
+          <button class="primary sm" onclick="uploadSchematic()">Upload Schematic</button>
+          <span id="admSchemMsg" class="pair-meta"></span>
+        </div>
+        <table class="tbl">
+          <thead><tr><th>File</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr></thead>
+          <tbody id="admSchemTbody"><tr><td colspan="4" style="color:var(--muted)">Loading...</td></tr></tbody>
         </table>
       </div>
 
@@ -529,7 +591,7 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
         </div>
       </div>
       <div class="field" style="margin-top:8px">
-        <label>/shop Expensive Confirm-Buy Cap ($ — auto-confirms up to this stack cost, cancels above)</label>
+        <label>/shop Confirm-Buy Handling (Always auto-confirms schematic items — never blocks on price)</label>
         <input id="setMaxShopConfirm" type="number" min="1000" max="1000000000" />
       </div>
     </div>
@@ -618,7 +680,7 @@ function toggleAdminLogin(showAdmin) {
   document.getElementById('authSubtitle').textContent = showAdmin
     ? 'Administrator sign in.'
     : 'Sign in with your access key to manage your Farm Pairs.';
-  document.getElementById('authErr').textContent = '';
+  showAuthSetupHint(showAdmin);
 }
 
 function triggerAdminAccess() {
@@ -739,13 +801,33 @@ function formatExpiry(ts) {
   return days > 0 ? `${days}d ${hrs}h left` : `${hrs}h left`;
 }
 
+let authConfigStatus = { admin_configured: true, client_configured: true };
+
+function showAuthSetupHint(forAdmin) {
+  const errEl = document.getElementById('authErr');
+  if (!errEl) return;
+  if (forAdmin && authConfigStatus.admin_configured === false) {
+    errEl.textContent = 'Admin login is not configured yet: add ADMIN_EMAIL and ADMIN_PASSWORD in Render Dashboard -> Environment Variables, then redeploy.';
+  } else if (!forAdmin && authConfigStatus.client_configured === false) {
+    errEl.textContent = 'Client Access Key is not set yet: add CLIENT_PASSWORD in Render Dashboard -> Environment Variables (or sign in via /admin).';
+  } else {
+    errEl.textContent = '';
+  }
+}
+
 async function initApp() {
   try {
     const auth = await api('/api/auth-status');
+    authConfigStatus = {
+      admin_configured: auth.admin_configured !== false,
+      client_configured: auth.client_configured !== false,
+    };
     if (!auth.authenticated) {
       document.getElementById('authView').classList.remove('hidden');
       document.getElementById('appView').classList.add('hidden');
-      if (wantsAdminRoute()) toggleAdminLogin(true);
+      const showAdm = wantsAdminRoute();
+      if (showAdm) toggleAdminLogin(true);
+      showAuthSetupHint(showAdm);
       return;
     }
     currentRole = auth.role;
@@ -754,6 +836,7 @@ async function initApp() {
       document.getElementById('appView').classList.add('hidden');
       document.getElementById('authView').classList.remove('hidden');
       toggleAdminLogin(true);
+      showAuthSetupHint(true);
       return;
     }
     document.getElementById('authView').classList.add('hidden');
@@ -785,6 +868,7 @@ async function refreshAll() {
       const bdata = await api('/api/bots');
       botsCache = bdata.bots || [];
       renderAdminBots(botsCache);
+      loadTelemetry();
     }
   } catch (e) {
     if (String(e.message).includes('Authentication')) doLogout();
@@ -810,9 +894,22 @@ function renderKpis(data) {
   document.getElementById('kpiAlertsSub').textContent = alerts > 0 ? `${alerts} pair(s) need attention` : '0 loops detected';
 
   document.getElementById('kpiSub').textContent = currentRole === 'admin' ? 'Admin' : formatExpiry(data.expires_at);
-  document.getElementById('kpiSubDetail').textContent = currentRole === 'admin' && data.system_mem
-    ? `RAM ${data.system_mem.used_mb} / ${data.system_mem.total_mb} MB`
+  const cm = data.container_metrics;
+  document.getElementById('kpiSubDetail').textContent = currentRole === 'admin' && cm
+    ? `CPU ${cm.cpu.pct}% · RAM ${cm.ram.used_gb}/${cm.ram.total_gb} GB`
     : 'Zero-lag headless engine';
+  renderLagBanner(data.lag_warning);
+}
+
+function renderLagBanner(lw) {
+  const el = document.getElementById('lagBanner');
+  if (!el) return;
+  if (!lw || !lw.active) { el.className = 'lag-banner'; el.innerHTML = ''; return; }
+  const list = (lw.at_risk_instances || []).slice(0, 6).map(x =>
+    `<div>• <strong>${esc(x.username)}</strong> — ${esc((x.risk || '').replace('_', ' ').toUpperCase())}: ${esc(x.summary || '')}</div>`).join('');
+  const title = lw.level === 'critical' ? 'CRITICAL LAG / RISK' : 'LAG WARNING';
+  el.className = 'lag-banner show ' + (lw.level === 'critical' ? 'critical' : 'warning');
+  el.innerHTML = `<strong>${title}</strong> — ${esc(lw.summary || '')}${list ? '<div style="margin-top:6px">' + list + '</div>' : ''}`;
 }
 
 function renderBotMini(bot, roleLabel) {
@@ -1126,22 +1223,173 @@ function renderAdminBots(bots) {
     ).join('') || '<option value="">(no bots yet)</option>';
     if (prev && bots.some(b => b.id === prev)) sel.value = prev;
   }
-  document.getElementById('admBotsTbody').innerHTML = bots.map(b => {
-    const wd = b.watchdog || { label: 'IDLE', severity: 'neutral' };
+  const tb = document.getElementById('admBotsTbody');
+  if (tb && !_telemetryLoaded) {
+    tb.innerHTML = '<tr><td colspan="8" style="color:var(--muted)">Loading live telemetry...</td></tr>';
+  }
+}
+
+let _telemetryLoaded = false;
+
+function meterHtml(pct, warnAt, dangerAt) {
+  const p = Math.max(0, Math.min(100, pct || 0));
+  const cls = p >= dangerAt ? 'danger' : (p >= warnAt ? 'warn' : '');
+  return `<div class="meter ${cls}"><div style="width:${p}%"></div></div>`;
+}
+
+function renderTelemetry(t) {
+  _telemetryLoaded = true;
+  const c = t.container || {};
+  const cpu = c.cpu || {}, ram = c.ram || {};
+  const setTxt = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+  setTxt('telCpu', `${cpu.pct ?? 0}%`);
+  setTxt('telCpuSub', `${cpu.used_vcpus ?? 0} / ${cpu.limit_vcpus ?? '?'} vCPU`);
+  setTxt('telRam', `${ram.used_gb ?? 0} / ${ram.total_gb ?? 0} GB`);
+  setTxt('telRamSub', `${ram.pct ?? 0}% · cache excluded ${ram.cache_mb ?? 0} MB`);
+  setTxt('telThr', `${cpu.throttled_pct ?? 0}%`);
+  setTxt('telThrSub', `${cpu.nr_throttled ?? 0} throttle events`);
+  const n = t.counts || {};
+  setTxt('telCounts', `${n.running ?? 0} running / ${n.total ?? 0}`);
+  setTxt('telCountsSub', `${n.suspended ?? 0} suspended · ${n.lagging ?? 0} lagging · ${n.at_risk ?? 0} at risk · ${n.orphans ?? 0} old procs`);
+  setTxt('telSource', `CPU: ${cpu.source} · RAM: ${ram.source}`);
+  const cb = document.getElementById('telCpuBar'); if (cb) cb.outerHTML = meterHtml(cpu.pct, 72, 88).replace('class="meter', 'id="telCpuBar" class="meter');
+  const rb = document.getElementById('telRamBar'); if (rb) rb.outerHTML = meterHtml(ram.pct, 78, 90).replace('class="meter', 'id="telRamBar" class="meter');
+  renderLagBanner(t.lag_warning);
+
+  const rows = (t.instances || []).map(b => {
+    let state = 'Stopped', stCls = 'neutral';
+    if (b.suspended) { state = 'Suspended'; stCls = 'neutral'; }
+    else if (b.mc_running) { state = 'Online'; stCls = 'ok'; }
+    else if (b.running) { state = 'Booting'; stCls = 'warn'; }
+    const riskLbl = { healthy: 'HEALTHY', lagging: 'LAGGING', at_risk: 'AT RISK', suspended: 'SUSPENDED', offline: 'OFFLINE' }[b.risk] || b.risk;
+    const rowCls = b.risk === 'at_risk' ? 'row-risk' : (b.risk === 'lagging' ? 'row-lag' : (b.suspended ? 'row-susp' : ''));
+    const tps = b.effective_tps != null ? b.effective_tps.toFixed(1) : '—';
+    const tpsCls = b.effective_tps != null && b.effective_tps < 12 ? 'danger' : (b.effective_tps != null && b.effective_tps < 16.5 ? 'warn' : 'ok');
     const nextMode = b.render_mode === 'visual' ? 'headless' : 'visual';
-    return `<tr>
-      <td><strong>${esc(b.username)}</strong> <span style="color:var(--muted)">(${esc(b.id)})</span></td>
-      <td>${esc(b.role || '—')}</td>
+    const live = b.running || b.mc_running;
+    const reasons = (b.risk_reasons || []).map(esc).join(' · ');
+    const tag = b.unpaired ? '<span class="badge warn">OLD / NO PAIR</span> ' : '';
+    const ctl = [
+      live ? `<button class="ghost sm" onclick="botAction('${esc(b.id)}','stop')">Stop</button>` : (b.suspended ? '' : `<button class="primary sm" onclick="botAction('${esc(b.id)}','start')">Start</button>`),
+      live ? `<button class="ghost sm" onclick="botAction('${esc(b.id)}','restart')">Restart</button>` : '',
+      b.suspended
+        ? `<button class="primary sm" onclick="botAction('${esc(b.id)}','resume')">Resume</button>`
+        : `<button class="ghost sm" onclick="botAction('${esc(b.id)}','suspend')">Suspend</button>`,
+      `<button class="stop-btn sm" onclick="botAction('${esc(b.id)}','kill')">Force Kill</button>`,
+      `<button class="stop-btn sm" onclick="deleteBotAdmin('${esc(b.id)}','${esc(b.username)}')">Delete</button>`,
+      live ? `<button class="ghost sm" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">Watch</button>` : '',
+      `<button class="ghost sm" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">→ ${nextMode}</button>`,
+    ].join(' ');
+    return `<tr class="${rowCls}">
+      <td><strong>${esc(b.username)}</strong> <span style="color:var(--muted)">(${esc(b.id)})</span><br/>${tag}<span class="pair-meta">${esc(b.role || '—')}${b.pair_name ? ' · ' + esc(b.pair_name) : ''} · port ${esc(b.multibot_port)} · ${b.proc_count || 0} proc</span></td>
+      <td><span class="badge ${stCls}">${state}</span></td>
+      <td><span class="badge ${esc(b.risk_severity)}">${riskLbl}</span><div class="pair-meta" style="max-width:240px">${reasons}</div></td>
+      <td><div class="mcell"><span>${b.cpu_pct ?? 0}% <span style="color:var(--muted)">(${b.vcpu_cores ?? 0} vCPU)</span></span>${meterHtml((b.cpu_pct || 0) / 2, 50, 75)}</div></td>
+      <td><div class="mcell"><span>${Math.round(b.rss_mb || 0)} / ${Math.round(b.xmx_mb || 0)} MB (${b.ram_pct ?? 0}%)</span>${meterHtml(b.ram_pct, 83, 93)}</div></td>
+      <td><span class="badge ${tpsCls}">${tps}</span></td>
       <td>${esc(b.render_mode)}</td>
-      <td>${esc(b.multibot_port)}</td>
-      <td>${b.rss_mb || 0} MB / ${esc(b.jvm_xmx)}</td>
-      <td><span class="badge ${esc(wd.severity)}">${esc(wd.label)}</span></td>
-      <td class="inline-row">
-        <button class="primary sm" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">Watch Live</button>
-        <button class="ghost sm" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">Mode: ${nextMode}</button>
-      </td>
+      <td><div class="inline-row" style="flex-wrap:wrap;gap:4px">${ctl}</div></td>
     </tr>`;
-  }).join('');
+  });
+  document.getElementById('admBotsTbody').innerHTML = rows.join('') || '<tr><td colspan="8" style="color:var(--muted)">No instances.</td></tr>';
+
+  const orph = t.orphans || [];
+  document.getElementById('admOrphansTbody').innerHTML = orph.length ? orph.map(o => `<tr class="row-lag">
+    <td>${o.pid}</td><td>${esc(o.kind)}</td><td>${esc(o.guessed_bot || '—')}</td>
+    <td>${o.cpu_pct}%</td><td>${Math.round(o.rss_mb)} MB</td><td>${Math.round((o.uptime_s || 0) / 60)} min</td>
+    <td style="font-family:var(--mono);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(o.cmd)}">${esc(o.cmd)}</td>
+    <td><button class="stop-btn sm" onclick="killOrphan(${o.pid})">Kill</button></td></tr>`).join('')
+    : '<tr><td colspan="8" style="color:var(--muted)">None — every running process is a tracked instance.</td></tr>';
+}
+
+async function loadTelemetry() {
+  if (currentRole !== 'admin') return;
+  try { renderTelemetry(await api('/api/admin/telemetry')); } catch (e) {}
+}
+
+async function botAction(id, act) {
+  if (act === 'kill' && !confirm(`Force-kill ALL processes of ${id}?`)) return;
+  if (act === 'suspend' && !confirm(`Suspend ${id}? It stops and cannot start until resumed.`)) return;
+  try {
+    await api(`/api/admin/bots/${encodeURIComponent(id)}/${act}`, { method: 'POST', body: '{}' });
+    showToast(`${act} → ${id}: done`);
+  } catch (e) { showToast(`${act} failed: ${e.message}`); }
+  loadTelemetry();
+}
+
+async function deleteBotAdmin(id, name) {
+  if (!confirm(`Permanently DELETE ${name} (${id}), kill its processes and wipe its files?`)) return;
+  try {
+    await api(`/api/admin/bots/${encodeURIComponent(id)}?purge_files=true`, { method: 'DELETE' });
+    showToast(`Deleted ${name}.`);
+  } catch (e) { showToast('Delete failed: ' + e.message); }
+  loadTelemetry(); refreshAll();
+}
+
+async function stopAllBots() {
+  if (!confirm('Stop ALL instances on this Render server?')) return;
+  await api('/api/admin/bots/stop-all', { method: 'POST', body: '{}' });
+  showToast('All instances stopped.');
+  loadTelemetry();
+}
+
+async function killOrphan(pid) {
+  if (!confirm(`Kill process ${pid}?`)) return;
+  try { await api(`/api/admin/orphans/${pid}/kill`, { method: 'POST', body: '{}' }); showToast(`Killed ${pid}`); }
+  catch (e) { showToast('Kill failed: ' + e.message); }
+  loadTelemetry();
+}
+
+async function killAllOrphans() {
+  if (!confirm('Kill ALL old/untracked Minecraft, Xvfb, ffmpeg and tunnel processes?')) return;
+  const r = await api('/api/admin/orphans/kill-all', { method: 'POST', body: '{}' });
+  showToast(`Killed ${r.count || 0} old process(es).`);
+  loadTelemetry();
+}
+
+function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n / 1024).toFixed(1) + ' KB'; }
+
+async function loadSchematics() {
+  if (currentRole !== 'admin') return;
+  try {
+    const d = await api('/api/admin/schematics');
+    const rows = (d.schematics || []).map(s => `<tr>
+      <td><strong>${esc(s.name)}</strong>${s.name === d.default_schematic ? ' <span class="badge ok">DEFAULT</span>' : ''}</td>
+      <td>${fmtSize(s.size_bytes)}</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${esc(s.sha256_short || '')}</td>
+      <td class="inline-row"><button class="primary sm" onclick="assignSchematic('${esc(s.name)}')">Use for ALL farm groups</button>
+      <button class="stop-btn sm" onclick="deleteSchematic('${esc(s.name)}')">Delete</button></td></tr>`);
+    document.getElementById('admSchemTbody').innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--muted)">No schematics yet — upload a .litematic above.</td></tr>';
+  } catch (e) { showToast('Schematics load error: ' + e.message); }
+}
+
+async function uploadSchematic() {
+  const inp = document.getElementById('admSchemFile');
+  const msg = document.getElementById('admSchemMsg');
+  if (!inp.files?.length) { msg.textContent = 'Pick a .litematic / .schem file first.'; return; }
+  const file = inp.files[0];
+  msg.textContent = `Uploading ${file.name} (${fmtSize(file.size)})...`;
+  try {
+    const res = await fetch(`/api/admin/schematics/upload?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
+    });
+    let data;
+    try { data = await res.json(); } catch (_) { data = { ok: false, error: `HTTP ${res.status} (server returned no JSON — session expired? sign in again)` }; }
+    if (data.ok) { msg.textContent = `Uploaded ${data.name} (${fmtSize(data.size_bytes)}) and synced to all bots.`; inp.value = ''; loadSchematics(); }
+    else { msg.textContent = 'Upload failed: ' + (data.error || res.status); }
+  } catch (e) { msg.textContent = 'Upload failed: ' + e.message; }
+}
+
+async function assignSchematic(name) {
+  await api('/api/admin/schematics/assign-all', { method: 'POST', body: JSON.stringify({ name }) });
+  showToast(`All farm groups now build ${name}.`);
+  loadSchematics();
+}
+
+async function deleteSchematic(name) {
+  if (!confirm(`Delete ${name}?`)) return;
+  await api('/api/admin/schematics/delete', { method: 'POST', body: JSON.stringify({ name }) });
+  loadSchematics();
 }
 
 function startLiveVisualSelected() {
@@ -1424,6 +1672,8 @@ const _origLoadAdminData = loadAdminData;
 loadAdminData = async function() {
   await _origLoadAdminData();
   await loadGlobalMods();
+  await loadSchematics();
+  await loadTelemetry();
   await refreshSelfTestStatus();
   if (!selfTestPoll) selfTestPoll = setInterval(() => {
     if (!document.getElementById('viewAdmin').classList.contains('hidden')) refreshSelfTestStatus();

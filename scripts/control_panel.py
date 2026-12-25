@@ -42,6 +42,7 @@ if SCRIPT_DIR not in sys.path:
 import bot_manager as bm  # noqa: E402
 import local_test_server as lts  # noqa: E402
 import socks5_tunnel as st  # noqa: E402
+import system_telemetry as tel  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "10000"))
 PANEL_DIR = os.environ.get("PANEL_DIR", os.path.join(os.path.dirname(SCRIPT_DIR), "panel"))
@@ -50,6 +51,7 @@ SESSION_SECRET = secrets.token_bytes(32)
 
 MANAGER: bm.BotManager | None = None
 SELFTEST: lts.LocalTestServerManager | None = None
+TELEMETRY: tel.RenderTelemetrySampler | None = None
 
 CLIENT_ALLOWED_BOT_FIELDS = {
     "username", "access_token", "account_mode",
@@ -72,11 +74,17 @@ _SENSITIVE_TEXT_RE = re.compile(
 
 
 def get_admin_email() -> str:
-    return os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    env_val = os.environ.get("ADMIN_EMAIL")
+    if env_val is not None:
+        return env_val.strip().lower()
+    return "saimmajeed2010@gmail.com"
 
 
 def get_admin_password() -> str:
-    return os.environ.get("ADMIN_PASSWORD", "").strip()
+    env_val = os.environ.get("ADMIN_PASSWORD")
+    if env_val is not None:
+        return env_val.strip()
+    return "Mine123@"
 
 
 def get_panel_password() -> str:
@@ -579,24 +587,88 @@ async def send_json(
     reason = {
         200: "OK", 400: "Bad Request", 401: "Unauthorized",
         403: "Forbidden", 404: "Not Found", 413: "Payload Too Large",
-        500: "Internal Server Error",
+        500: "Internal Server Error", 503: "Service Unavailable",
     }.get(status, "OK")
     await send_http_response(writer, status, reason, json.dumps(data).encode("utf-8"), extra_headers=extra_headers)
 
 
-async def stream_upload_to_disk(reader: asyncio.StreamReader, content_len: int, dest_path: str) -> int:
+async def read_http_body(reader: asyncio.StreamReader, headers: dict[str, str], max_bytes: int = 1024 * 1024) -> bytes:
+    """Reads an HTTP request body supporting BOTH Content-Length and Transfer-Encoding: chunked."""
+    te = headers.get("transfer-encoding", "").lower()
+    if "chunked" in te:
+        buf = bytearray()
+        while True:
+            size_line = await asyncio.wait_for(reader.readline(), timeout=30.0)
+            if not size_line:
+                break
+            chunk_sz = int(size_line.split(b";", 1)[0].strip(), 16)
+            if chunk_sz == 0:
+                while True:
+                    trailer = await asyncio.wait_for(reader.readline(), timeout=15.0)
+                    if not trailer or trailer in (b"\r\n", b"\n"):
+                        break
+                break
+            if len(buf) + chunk_sz > max_bytes:
+                raise ValueError("Payload too large")
+            buf.extend(await asyncio.wait_for(reader.readexactly(chunk_sz), timeout=60.0))
+            await asyncio.wait_for(reader.readexactly(2), timeout=15.0)
+        return bytes(buf)
+    content_len = int(headers.get("content-length", "0") or "0")
+    if content_len <= 0:
+        return b""
+    if content_len > max_bytes:
+        raise ValueError("Payload too large")
+    return await asyncio.wait_for(reader.readexactly(content_len), timeout=30.0)
+
+
+async def stream_upload_to_disk(
+    reader: asyncio.StreamReader,
+    headers: dict[str, str],
+    dest_path: str,
+    max_bytes: int = 150 * 1024 * 1024,
+) -> int:
+    """Streams raw binary uploads to disk cleanly for BOTH Content-Length and Transfer-Encoding: chunked."""
     tmp_path = dest_path + ".tmp"
-    remaining = content_len
+    te = headers.get("transfer-encoding", "").lower()
     written = 0
     try:
         with open(tmp_path, "wb") as f:
-            while remaining > 0:
-                chunk = await asyncio.wait_for(reader.read(min(65536, remaining)), timeout=300.0)
-                if not chunk:
-                    raise EOFError("Disconnected during upload")
-                f.write(chunk)
-                remaining -= len(chunk)
-                written += len(chunk)
+            if "chunked" in te:
+                while True:
+                    size_line = await asyncio.wait_for(reader.readline(), timeout=60.0)
+                    if not size_line:
+                        break
+                    chunk_sz = int(size_line.split(b";", 1)[0].strip(), 16)
+                    if chunk_sz == 0:
+                        while True:
+                            tr = await asyncio.wait_for(reader.readline(), timeout=15.0)
+                            if not tr or tr in (b"\r\n", b"\n"):
+                                break
+                        break
+                    if written + chunk_sz > max_bytes:
+                        raise ValueError("File exceeds 150 MB limit")
+                    rem_chunk = chunk_sz
+                    while rem_chunk > 0:
+                        part = await asyncio.wait_for(reader.read(min(65536, rem_chunk)), timeout=300.0)
+                        if not part:
+                            raise EOFError("Disconnected during chunked upload")
+                        f.write(part)
+                        rem_chunk -= len(part)
+                        written += len(part)
+                    await asyncio.wait_for(reader.readexactly(2), timeout=15.0)
+            else:
+                remaining = int(headers.get("content-length", "0") or "0")
+                if remaining <= 0 or remaining > max_bytes:
+                    raise ValueError("File size must be between 1 byte and 150 MB")
+                while remaining > 0:
+                    chunk = await asyncio.wait_for(reader.read(min(65536, remaining)), timeout=300.0)
+                    if not chunk:
+                        raise EOFError("Disconnected during upload")
+                    f.write(chunk)
+                    remaining -= len(chunk)
+                    written += len(chunk)
+        if written <= 0:
+            raise ValueError("Uploaded file is empty (0 bytes)")
         os.replace(tmp_path, dest_path)
         return written
     except Exception:
@@ -637,6 +709,11 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
         path = parsed.path
         query = parse_qs(parsed.query)
         content_len = int(headers.get("content-length", "0") or "0")
+        is_chunked = "chunked" in headers.get("transfer-encoding", "").lower()
+
+        if "100-continue" in headers.get("expect", "").lower():
+            writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+            await writer.drain()
 
         # 1. Public health check
         if path == "/health":
@@ -647,10 +724,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
         if path == "/api/auth-status" and method == "GET":
             role = get_session_role(headers)
             cfg = load_access_cfg()
+            adm_e, adm_p = get_admin_email(), get_admin_password()
             await send_json(writer, {
                 "auth_required": True,
                 "authenticated": role is not None,
                 "role": role,
+                "admin_configured": bool(adm_e and adm_p),
+                "client_configured": bool(cfg["client_password"]),
                 "current_instances": len(MANAGER.bots),
                 "max_instances": None if role == "admin" else cfg["client_max_instances"],
                 "max_pairs": None if role == "admin" else (cfg["client_max_instances"] // 2),
@@ -670,12 +750,18 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             em = str(data.get("email", "")).strip().lower()
             pw = str(data.get("password", "")).strip()
             adm_e, adm_p = get_admin_email(), get_admin_password()
-            if adm_e and adm_p and em and pw and hmac.compare_digest(em, adm_e) and hmac.compare_digest(pw, adm_p):
+            if not adm_e or not adm_p:
+                await send_json(writer, {
+                    "ok": False,
+                    "error": "Admin login is not configured yet. Add ADMIN_EMAIL and ADMIN_PASSWORD in Render Dashboard -> Environment Variables, then redeploy.",
+                }, status=503)
+                return
+            if em and pw and hmac.compare_digest(em, adm_e) and hmac.compare_digest(pw, adm_p):
                 tok = make_role_token("admin", adm_e + ":" + adm_p, 1)
                 cookie = f"builder_panel_session={tok}; Path=/; HttpOnly; SameSite=Lax"
                 await send_json(writer, {"ok": True, "role": "admin"}, extra_headers=[("Set-Cookie", cookie)])
             else:
-                await send_json(writer, {"ok": False, "error": "Invalid credentials"}, status=401)
+                await send_json(writer, {"ok": False, "error": "Invalid admin email or password"}, status=401)
             return
 
         if path == "/api/login" and method == "POST":
@@ -686,7 +772,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             if is_client_expired(cfg):
                 await send_json(writer, {"ok": False, "error": "Subscription expired. Contact administrator."}, status=401)
                 return
-            if supplied and cfg["client_enabled"] and cfg["client_password"] and hmac.compare_digest(supplied, cfg["client_password"]):
+            if not cfg["client_password"]:
+                await send_json(writer, {
+                    "ok": False,
+                    "error": "No Client Access Key configured yet. Set CLIENT_PASSWORD in Render Dashboard -> Environment Variables (or sign in at /admin).",
+                }, status=503)
+                return
+            if supplied and cfg["client_enabled"] and hmac.compare_digest(supplied, cfg["client_password"]):
                 tok = make_role_token("client", cfg["client_password"], cfg["client_session_version"])
                 cookie = f"builder_panel_session={tok}; Path=/; HttpOnly; SameSite=Lax"
                 await send_json(writer, {
@@ -726,18 +818,25 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, {"ok": False, "error": "Access denied"}, status=status_code)
             return
 
-        # 6. Admin-only streaming upload & visual debug stream
-        if path in ("/api/files/upload", "/api/admin/mods/upload") and method == "POST":
-            if content_len <= 0 or content_len > 150 * 1024 * 1024:
+        # 6. Admin-only streaming upload (supports BOTH Content-Length AND Transfer-Encoding: chunked!)
+        if path in ("/api/files/upload", "/api/admin/mods/upload", "/api/admin/schematics/upload") and method == "POST":
+            if not is_chunked and (content_len <= 0 or content_len > 150 * 1024 * 1024):
                 await send_json(writer, {"ok": False, "error": "File size must be between 1 byte and 150 MB"}, status=413)
                 return
             try:
-                kind = "mods" if path == "/api/admin/mods/upload" else (query.get("kind") or [""])[0]
+                if path == "/api/admin/mods/upload":
+                    kind = "mods"
+                elif path == "/api/admin/schematics/upload":
+                    kind = "schematics"
+                else:
+                    kind = (query.get("kind") or [""])[0]
                 fname = (query.get("name") or [""])[0]
                 safe_name, dest_path = validate_upload_target(kind, fname)
-                written = await stream_upload_to_disk(reader, content_len, dest_path)
+                written = await stream_upload_to_disk(reader, headers, dest_path)
                 if kind == "mods" and MANAGER is not None:
                     MANAGER.sync_mods_to_all_bots()
+                elif kind == "schematics" and MANAGER is not None:
+                    MANAGER.sync_schematics_to_all_bots()
                 await send_json(writer, {"ok": True, "kind": kind, "name": safe_name, "size_bytes": written})
             except Exception as exc:
                 await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
@@ -749,13 +848,12 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await handle_admin_mjpeg(bot, writer)
             return
 
-        # Read JSON body for standard API endpoints
-        body = b""
-        if content_len > 0:
-            if content_len > 1024 * 1024:
-                await send_json(writer, {"ok": False, "error": "Payload too large"}, status=413)
-                return
-            body = await asyncio.wait_for(reader.readexactly(content_len), timeout=15.0)
+        # Read JSON body for standard API endpoints (supports chunked + Content-Length)
+        try:
+            body = await read_http_body(reader, headers, max_bytes=1024 * 1024)
+        except ValueError:
+            await send_json(writer, {"ok": False, "error": "Payload too large"}, status=413)
+            return
 
         # ==================== ADMIN ENDPOINTS ====================
 
@@ -916,18 +1014,138 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, {"ok": True, "restarted": restarted, "count": len(restarted)})
             return
 
-        if path.startswith("/api/admin/bots/") and path.endswith("/render-mode") and method == "POST":
-            bid = path[len("/api/admin/bots/"):-len("/render-mode")].strip("/")
+        # ==================== ADMIN REAL RENDER TELEMETRY, LAG ALERTS, SCHEMATICS & FULL INSTANCE CONTROL ====================
+
+        if path == "/api/admin/telemetry" and method == "GET":
+            assert TELEMETRY is not None
+            snap = await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
+            await send_json(writer, {"ok": True, **snap})
+            return
+
+        if path == "/api/admin/schematics" and method == "GET":
+            sdir = bm.get_shared_dir("schematics")
+            valid_exts = (".litematic", ".schem", ".schematic", ".nbt")
+            items = []
+            for fn in sorted(os.listdir(sdir)):
+                fp = os.path.join(sdir, fn)
+                if os.path.isfile(fp) and fn.lower().endswith(valid_exts):
+                    items.append({
+                        "name": fn,
+                        "size_bytes": os.path.getsize(fp),
+                        "mtime": int(os.path.getmtime(fp)),
+                        "sha256_short": _short_sha256(fp),
+                    })
+            await send_json(writer, {"ok": True, "schematics": items, "default_schematic": MANAGER._pick_default_schematic()})
+            return
+
+        if path == "/api/admin/schematics/assign-all" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                fname = os.path.basename(str(data.get("name") or "").strip())
+                sdir = bm.get_shared_dir("schematics")
+                if not fname or not os.path.isfile(os.path.join(sdir, fname)):
+                    await send_json(writer, {"ok": False, "error": f"Schematic not found: {fname}"}, status=404)
+                    return
+                MANAGER.sync_schematics_to_all_bots()
+                updated_pairs = []
+                for pid in list(MANAGER.pairs.keys()):
+                    MANAGER.update_pair(pid, {"schematic": fname})
+                    updated_pairs.append(pid)
+                await send_json(writer, {"ok": True, "schematic": fname, "updated_pairs": updated_pairs})
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/schematics/delete" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                res = delete_managed_file("schematics", str(data.get("name") or ""))
+                MANAGER.sync_schematics_to_all_bots()
+                await send_json(writer, res)
+            except FileNotFoundError as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=404)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/bots/stop-all" and method == "POST":
+            await MANAGER.stop_all()
+            await send_json(writer, {"ok": True, "stopped_all": True})
+            return
+
+        if path.startswith("/api/admin/bots/"):
+            sub = path[len("/api/admin/bots/"):].strip("/").split("/")
+            bid = sub[0]
+            act = sub[1] if len(sub) > 1 else ""
             if bid not in MANAGER.bots:
                 await send_json(writer, {"ok": False, "error": f"Bot not found: {bid}"}, status=404)
                 return
-            data = json.loads(body.decode("utf-8") or "{}")
-            mode = "visual" if str(data.get("render_mode") or "headless").lower() == "visual" else "headless"
-            bot = MANAGER.update_bot(bid, {"render_mode": mode})
-            if bot.running:
+            bot = MANAGER.bots[bid]
+            if method == "DELETE" and not act:
+                purge = (query.get("purge_files") or ["true"])[0].lower() != "false"
+                await MANAGER.delete_bot(bid, purge_files=purge)
+                await send_json(writer, {"ok": True, "deleted": bid, "purged_files": purge})
+                return
+            if method == "POST" and act == "render-mode":
+                data = json.loads(body.decode("utf-8") or "{}")
+                mode = "visual" if str(data.get("render_mode") or "headless").lower() == "visual" else "headless"
+                bot = MANAGER.update_bot(bid, {"render_mode": mode})
+                if bot.running:
+                    await bot.stop()
+                    await bot.start()
+                await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
+                return
+            if method == "POST" and act == "start":
+                try:
+                    await bot.start()
+                    await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+                return
+            if method == "POST" and act == "stop":
                 await bot.stop()
-                await bot.start()
-            await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
+                await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
+                return
+            if method == "POST" and act == "suspend":
+                bot = await MANAGER.suspend_bot(bid)
+                await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
+                return
+            if method == "POST" and act == "resume":
+                data = json.loads(body.decode("utf-8") or "{}") if body else {}
+                bot = await MANAGER.resume_bot(bid, start_now=bool(data.get("start_now", False)))
+                await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
+                return
+            if method == "POST" and act == "kill":
+                res = await MANAGER.force_kill_bot(bid)
+                await send_json(writer, {**res, "bot": bot.public_summary(MANAGER.watchdog)})
+                return
+            if method == "POST" and act == "restart":
+                try:
+                    res = await bot.restart_mc()
+                    await send_json(writer, {**res, "bot": bot.public_summary(MANAGER.watchdog)})
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+                return
+
+        if path == "/api/admin/orphans/kill-all" and method == "POST":
+            assert TELEMETRY is not None
+            await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
+            res = await asyncio.to_thread(TELEMETRY.kill_all_orphans)
+            await send_json(writer, res)
+            return
+
+        if path.startswith("/api/admin/orphans/") and path.endswith("/kill") and method == "POST":
+            assert TELEMETRY is not None
+            raw_pid = path[len("/api/admin/orphans/"):-len("/kill")].strip("/")
+            if not raw_pid.isdigit():
+                await send_json(writer, {"ok": False, "error": "Invalid PID"}, status=400)
+                return
+            try:
+                await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
+                res = await asyncio.to_thread(TELEMETRY.kill_orphan_pid, int(raw_pid))
+                await send_json(writer, res)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
             return
 
         if path == "/api/files" and method == "GET":
@@ -996,6 +1214,27 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
         if path == "/api/pairs" and method == "GET":
             pairs = MANAGER.list_pairs()
             alerts = sum(1 for p in pairs if (p.get("watchdog") or {}).get("alert"))
+            snap = TELEMETRY.get_last_snapshot(MANAGER, SELFTEST) if TELEMETRY is not None else None
+            lw = (snap or {}).get("lag_warning")
+            client_lw = None
+            if lw:
+                client_lw = {
+                    "level": lw.get("level", "ok"),
+                    "active": bool(lw.get("active")),
+                    "summary": scrub_sensitive_text(str(lw.get("summary") or "")),
+                    "at_risk_count": int(lw.get("at_risk_count") or 0),
+                    "lagging_count": int(lw.get("lagging_count") or 0),
+                    "at_risk_instances": [
+                        {
+                            "id": x.get("id"),
+                            "username": x.get("username"),
+                            "risk": x.get("risk"),
+                            "summary": scrub_sensitive_text(str(x.get("summary") or "")),
+                        }
+                        for x in (lw.get("at_risk_instances") or [])
+                        if not x.get("unpaired")
+                    ],
+                }
             payload = {
                 "ok": True,
                 "uptime_s": int(time.time() - BOOT_TIME),
@@ -1003,6 +1242,8 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 "alerts": alerts,
                 "max_pairs": None if is_admin else (access_cfg["client_max_instances"] // 2),
                 "expires_at": 0 if is_admin else access_cfg["client_expires_at"],
+                "lag_warning": lw if is_admin else client_lw,
+                "container_metrics": (snap or {}).get("container") if is_admin else None,
                 "system_mem": bm.get_system_mem() if is_admin else None,
             }
             await send_json(writer, payload)
@@ -1072,7 +1313,8 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
                 return
             if method == "POST" and act == "stop":
-                res = await MANAGER.stop_pair(pid)
+                data = json.loads(body.decode("utf-8") or "{}") if body else {}
+                res = await MANAGER.stop_pair(pid, stop_processes=bool(data.get("stop_processes", False)))
                 await send_json(writer, res if is_admin else sanitize_for_client(res))
                 return
 
@@ -1139,9 +1381,12 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     if running_other >= access_cfg["client_max_instances"]:
                         await send_json(writer, {"ok": False, "error": "Active instance quota reached."}, status=403)
                         return
-                await bot.start()
-                summary = bot.public_summary(MANAGER.watchdog)
-                await send_json(writer, {"ok": True, "bot": summary if is_admin else sanitize_for_client(summary)})
+                try:
+                    await bot.start()
+                    summary = bot.public_summary(MANAGER.watchdog)
+                    await send_json(writer, {"ok": True, "bot": summary if is_admin else sanitize_for_client(summary)})
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
                 return
             if method == "POST" and act == "stop":
                 await bot.stop()
@@ -1180,18 +1425,35 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 pass
 
 
+async def _telemetry_bg_loop(stop_event: asyncio.Event) -> None:
+    """Samples real Render cgroup CPU/RAM & per-PID CPU deltas every 2.5s so metrics are always instant & fresh."""
+    while not stop_event.is_set():
+        try:
+            if TELEMETRY is not None and MANAGER is not None:
+                await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
+        except Exception:
+            pass
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=2.5)
+        except asyncio.TimeoutError:
+            pass
+
+
 async def main() -> None:
-    global MANAGER, SELFTEST
+    global MANAGER, SELFTEST, TELEMETRY
     if not get_admin_email() or not get_admin_password():
         print("[panel] WARNING: ADMIN_EMAIL or ADMIN_PASSWORD not set; admin login disabled until configured.", flush=True)
     MANAGER = bm.BotManager()
     SELFTEST = lts.LocalTestServerManager(data_dir=bm.get_storage_root(), repo_root=os.path.dirname(SCRIPT_DIR))
+    TELEMETRY = tel.RenderTelemetrySampler()
+    TELEMETRY.sample_container()  # Prime cgroup/proc CPU baseline immediately at boot
     await MANAGER.start_auto_bots()
 
     server = await asyncio.start_server(handle_http_client, "0.0.0.0", PORT)
     print(f"[panel] Builder Fleet Control Panel listening on 0.0.0.0:{PORT}", flush=True)
 
     stop_event = asyncio.Event()
+    tel_task = asyncio.create_task(_telemetry_bg_loop(stop_event))
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:

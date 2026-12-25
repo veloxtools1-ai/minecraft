@@ -54,7 +54,7 @@ WORKDIR /app
 COPY scripts/ /app/scripts/
 COPY panel/ /app/panel/
 COPY config/options.txt /app/defaults/options.txt
-RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/bot_manager.py /app/scripts/control_panel.py /app/scripts/watchdog.py /app/scripts/local_test_server.py
+RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/bot_manager.py /app/scripts/control_panel.py /app/scripts/watchdog.py /app/scripts/local_test_server.py /app/scripts/system_telemetry.py
 
 # Build-time installation of official Minecraft 1.21.11 + Fabric Loader 0.19.5 + Fabric API
 RUN python3 /app/scripts/install_mc_fabric.py \

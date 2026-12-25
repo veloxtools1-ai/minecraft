@@ -21,8 +21,10 @@ import asyncio
 import hashlib
 import json
 import os
+import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import socks5_tunnel as st  # noqa: E402
+import system_telemetry as telemetry_mod  # noqa: E402
 from watchdog import FleetWatchdog  # noqa: E402
 
 MC_BASE_DIR = os.environ.get("MC_DIR", "/app/minecraft")
@@ -146,18 +149,98 @@ def resolve_mojang_uuid(username: str, current_uuid: str) -> str:
 
 
 def get_system_mem() -> dict[str, float]:
-    total_mb = 0.0
-    avail_mb = 0.0
+    """Returns real Render container working-set RAM (cgroup v2/v1 first, fallback /proc/meminfo or Win32)."""
     try:
-        with open("/proc/meminfo", "r", encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("MemTotal:"):
-                    total_mb = round(int(line.split()[1]) / 1024.0, 1)
-                elif line.startswith("MemAvailable:"):
-                    avail_mb = round(int(line.split()[1]) / 1024.0, 1)
+        snap = telemetry_mod.RenderTelemetrySampler().sample_container()
+        ram = snap.get("ram") or {}
+        return {
+            "total_mb": float(ram.get("total_mb") or 0.0),
+            "used_mb": float(ram.get("used_mb") or 0.0),
+            "avail_mb": float(ram.get("avail_mb") or 0.0),
+            "pct": float(ram.get("pct") or 0.0),
+            "source": str(ram.get("source") or "unknown"),
+        }
+    except Exception:
+        return {"total_mb": 0.0, "used_mb": 0.0, "avail_mb": 0.0, "pct": 0.0, "source": "error"}
+
+
+def _terminate_proc_group(proc: subprocess.Popen | None, *, force: bool = False, wait_s: float = 3.0) -> None:
+    """Reliably terminates a subprocess and its entire POSIX process group (prevents orphan Xvfb/JVM leaks)."""
+    if proc is None or proc.poll() is not None:
+        return
+    is_posix = os.name == "posix"
+    pid = proc.pid
+    try:
+        if force:
+            if is_posix:
+                try:
+                    os.killpg(os.getpgid(pid), signal.SIGKILL)
+                except Exception:
+                    proc.kill()
+            else:
+                proc.kill()
+            try:
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
+            return
+
+        if is_posix:
+            try:
+                os.killpg(os.getpgid(pid), signal.SIGTERM)
+            except Exception:
+                proc.terminate()
+        else:
+            proc.terminate()
+        try:
+            proc.wait(timeout=wait_s)
+        except Exception:
+            if is_posix:
+                try:
+                    os.killpg(os.getpgid(pid), signal.SIGKILL)
+                except Exception:
+                    proc.kill()
+            else:
+                proc.kill()
+            try:
+                proc.wait(timeout=2.0)
+            except Exception:
+                pass
     except Exception:
         pass
-    return {"total_mb": total_mb, "used_mb": round(max(0.0, total_mb - avail_mb), 1), "avail_mb": avail_mb}
+
+
+def _kill_stray_pids_for_game_dir(game_dir: str) -> int:
+    """On Linux, SIGKILLs any detached stray Java/Xvfb process still pointing at this bot's exact game_dir."""
+    if platform.system().lower() != "linux" or not game_dir:
+        return 0
+    needle = os.path.normpath(game_dir)
+    if not needle or len(needle) < 6:
+        return 0
+    killed = 0
+    my_pid = os.getpid()
+    try:
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            if pid <= 1 or pid == my_pid:
+                continue
+            try:
+                raw = open(f"/proc/{pid}/cmdline", "rb").read().decode("utf-8", errors="replace").replace("\x00", " ")
+            except OSError:
+                continue
+            if needle in raw:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                    killed += 1
+                except ProcessLookupError:
+                    pass
+                except Exception:
+                    pass
+    except Exception:
+        pass
+    return killed
 
 
 def get_storage_root() -> str:
@@ -293,6 +376,10 @@ class BotRuntime:
     def render_mode(self) -> str:
         m = str(self.cfg.get("render_mode") or "headless").strip().lower()
         return "visual" if m == "visual" else "headless"
+
+    @property
+    def suspended(self) -> bool:
+        return bool(self.cfg.get("suspended", False))
 
     @property
     def multibot_port(self) -> int:
@@ -443,6 +530,7 @@ class BotRuntime:
             "pair_id": self.cfg.get("pair_id", ""),
             "multibot_port": self.multibot_port,
             "render_mode": self.render_mode,
+            "suspended": self.suspended,
             "jvm_xmx": self.cfg.get("jvm_xmx", "4G"),
             "auto_start": bool(self.cfg.get("auto_start", True)),
             "running": self.running,
@@ -469,6 +557,8 @@ class BotRuntime:
         }
 
     async def start(self) -> None:
+        if self.suspended:
+            raise RuntimeError(f"Instance '{self.username}' ({self.bot_id}) is suspended by Admin — resume it first.")
         if self.running:
             return
         self.ensure_game_dir()
@@ -477,6 +567,7 @@ class BotRuntime:
         self.started_at = time.time()
 
         is_visual = self.render_mode == "visual"
+        popen_extra: dict[str, Any] = {"start_new_session": True} if os.name == "posix" else {}
         env = os.environ.copy()
         env["DISPLAY"] = self.display
         env["LIBGL_ALWAYS_SOFTWARE"] = "1"
@@ -500,7 +591,7 @@ class BotRuntime:
             w, h = parse_resolution(self.cfg.get("resolution"), self.render_mode)
             self.procs["xvfb"] = subprocess.Popen(
                 ["Xvfb", self.display, "-screen", "0", f"{w}x{h}x24", "-ac", "+extension", "GLX", "+render", "-noreset"],
-                stdout=xvfb_log, stderr=subprocess.STDOUT,
+                stdout=xvfb_log, stderr=subprocess.STDOUT, **popen_extra,
             )
             for _ in range(25):
                 if shutil.which("xdpyinfo"):
@@ -512,7 +603,7 @@ class BotRuntime:
         # Headless production mode launches ZERO window managers, ZERO VNC, ZERO websockify, ZERO xdotool focus loops!
         if is_visual and shutil.which("openbox"):
             ob_log = open(os.path.join(tmp_dir, f"openbox_{self.bot_id}.log"), "ab")
-            self.procs["openbox"] = subprocess.Popen(["openbox"], env=env, stdout=ob_log, stderr=subprocess.STDOUT)
+            self.procs["openbox"] = subprocess.Popen(["openbox"], env=env, stdout=ob_log, stderr=subprocess.STDOUT, **popen_extra)
 
         if is_visual and os.environ.get("ENABLE_NOVNC", "false").lower() == "true" and shutil.which("x11vnc") and shutil.which("websockify"):
             vnc_log = open(os.path.join(tmp_dir, f"x11vnc_{self.bot_id}.log"), "ab")
@@ -523,12 +614,12 @@ class BotRuntime:
                     "-nap", "-sb", "0", "-wait", "50", "-defer", "50", "-ncache", "0",
                     "-noxdamage", "-noxfixes", "-noxrecord",
                 ],
-                stdout=vnc_log, stderr=subprocess.STDOUT,
+                stdout=vnc_log, stderr=subprocess.STDOUT, **popen_extra,
             )
             ws_log = open(os.path.join(tmp_dir, f"novnc_{self.bot_id}.log"), "ab")
             self.procs["websockify"] = subprocess.Popen(
                 ["websockify", "--web=/usr/share/novnc/", f"127.0.0.1:{self.novnc_port}", f"localhost:{self.vnc_port}"],
-                stdout=ws_log, stderr=subprocess.STDOUT,
+                stdout=ws_log, stderr=subprocess.STDOUT, **popen_extra,
             )
 
         # Per-bot local SOCKS5/Direct tunnel
@@ -542,7 +633,7 @@ class BotRuntime:
         t_log = open(os.path.join(tmp_dir, f"tunnel_{self.bot_id}.log"), "ab")
         self.procs["tunnel"] = subprocess.Popen(
             [sys.executable, os.path.join(SCRIPT_DIR, "socks5_tunnel.py")],
-            env=t_env, stdout=t_log, stderr=subprocess.STDOUT,
+            env=t_env, stdout=t_log, stderr=subprocess.STDOUT, **popen_extra,
         )
 
         self.watchdog_task = asyncio.create_task(self._mc_watchdog_loop(env))
@@ -671,6 +762,7 @@ class BotRuntime:
                 env=env,
                 stdout=mc_log,
                 stderr=subprocess.STDOUT,
+                **({"start_new_session": True} if os.name == "posix" else {}),
             )
             rot_counter = 0
             while self.running and self.mc_proc.poll() is None:
@@ -709,26 +801,48 @@ class BotRuntime:
 
     async def stop(self) -> None:
         self.running = False
+        self.started_at = None
         if self.watchdog_task:
             self.watchdog_task.cancel()
             self.watchdog_task = None
-        if self.mc_proc and self.mc_proc.poll() is None:
-            try:
-                self.mc_proc.terminate()
-                self.mc_proc.wait(timeout=4)
-            except Exception:
-                try:
-                    self.mc_proc.kill()
-                except Exception:
-                    pass
+        mc_p = self.mc_proc
         self.mc_proc = None
+        if mc_p is not None:
+            await asyncio.to_thread(_terminate_proc_group, mc_p, force=False, wait_s=3.5)
         for _, p in list(self.procs.items()):
-            if p and p.poll() is None:
-                try:
-                    p.terminate()
-                except Exception:
-                    pass
+            if p is not None:
+                await asyncio.to_thread(_terminate_proc_group, p, force=False, wait_s=1.5)
         self.procs.clear()
+        lock_file = os.path.join(tempfile.gettempdir(), f".X{self.display_num}-lock")
+        if os.path.exists(lock_file):
+            try:
+                os.remove(lock_file)
+            except Exception:
+                pass
+
+    async def force_kill(self) -> int:
+        """Immediately SIGKILLs the JVM, helper process groups, and any stray PID pointing at game_dir."""
+        self.running = False
+        self.started_at = None
+        if self.watchdog_task:
+            self.watchdog_task.cancel()
+            self.watchdog_task = None
+        mc_p = self.mc_proc
+        self.mc_proc = None
+        if mc_p is not None:
+            await asyncio.to_thread(_terminate_proc_group, mc_p, force=True, wait_s=1.0)
+        for _, p in list(self.procs.items()):
+            if p is not None:
+                await asyncio.to_thread(_terminate_proc_group, p, force=True, wait_s=1.0)
+        self.procs.clear()
+        stray_killed = await asyncio.to_thread(_kill_stray_pids_for_game_dir, self.game_dir)
+        lock_file = os.path.join(tempfile.gettempdir(), f".X{self.display_num}-lock")
+        if os.path.exists(lock_file):
+            try:
+                os.remove(lock_file)
+            except Exception:
+                pass
+        return stray_killed
 
 
 class BotManager:
@@ -874,6 +988,8 @@ class BotManager:
 
     async def start_auto_bots(self) -> None:
         for b in sorted(self.bots.values(), key=lambda x: x.slot):
+            if b.suspended:
+                continue
             if b.cfg.get("auto_start", False):
                 await b.start()
 
@@ -1036,18 +1152,52 @@ class BotManager:
             "server_port": update.get("server_port"),
         })
 
-    async def delete_bot(self, bot_id: str) -> None:
+    async def suspend_bot(self, bot_id: str) -> BotRuntime:
+        bot = self.get_bot(bot_id)
+        bot.cfg["suspended"] = True
+        bot.cfg["auto_start"] = False
+        self._save_bots_json()
+        try:
+            bot.write_panel_cmd({"action": "stop"})
+        except Exception:
+            pass
+        await bot.stop()
+        return bot
+
+    async def resume_bot(self, bot_id: str, start_now: bool = False) -> BotRuntime:
+        bot = self.get_bot(bot_id)
+        bot.cfg["suspended"] = False
+        self._save_bots_json()
+        if start_now:
+            await bot.start()
+        return bot
+
+    async def force_kill_bot(self, bot_id: str) -> dict[str, Any]:
+        bot = self.get_bot(bot_id)
+        bot.cfg["auto_start"] = False
+        self._save_bots_json()
+        stray = await bot.force_kill()
+        return {"ok": True, "bot_id": bot_id, "stray_killed": stray}
+
+    async def delete_bot(self, bot_id: str, purge_files: bool = True) -> None:
         if bot_id not in self.bots:
             raise KeyError(f"Bot not found: {bot_id}")
         bot = self.bots.pop(bot_id)
         self.watchdog.reset_bot(bot_id)
-        await bot.stop()
-        # Remove references in any pair
-        for p in list(self.pairs.values()):
+        await bot.force_kill()
+        # Remove references in any pair (and auto-clean completely empty pairs)
+        for pid, p in list(self.pairs.items()):
             if p.get("leader_id") == bot_id:
                 p["leader_id"] = ""
             if p.get("worker_id") == bot_id:
                 p["worker_id"] = ""
+            if not p.get("leader_id") and not p.get("worker_id"):
+                self.pairs.pop(pid, None)
+        if purge_files and os.path.isdir(bot.game_dir):
+            try:
+                shutil.rmtree(bot.game_dir, ignore_errors=True)
+            except Exception:
+                pass
         self._save_bots_json()
         self._save_pairs_json()
 
@@ -1224,6 +1374,10 @@ class BotManager:
         w_bot = self.bots.get(p.get("worker_id") or "")
         if not l_bot or not w_bot:
             raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
+        if l_bot.suspended:
+            raise ValueError(f"Leader instance '{l_bot.username}' is suspended by Admin — resume it first.")
+        if w_bot.suspended:
+            raise ValueError(f"Worker instance '{w_bot.username}' is suspended by Admin — resume it first.")
 
         port = int(p.get("multibot_port") or BASE_MULTIBOT_PORT)
         settings = dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {}))
@@ -1260,18 +1414,57 @@ class BotManager:
         })
         return {"ok": True, "action": "start", "pair": self.build_pair_summary(pair_id)}
 
-    async def stop_pair(self, pair_id: str) -> dict[str, Any]:
+    async def stop_pair(self, pair_id: str, stop_processes: bool = False) -> dict[str, Any]:
         if pair_id not in self.pairs:
             raise KeyError(f"Farm Group not found: {pair_id}")
         p = self.pairs[pair_id]
         for bid in (p.get("leader_id"), p.get("worker_id")):
             if bid and bid in self.bots:
-                self.bots[bid].write_panel_cmd({"action": "stop"})
-        return {"ok": True, "action": "stop", "pair": self.build_pair_summary(pair_id)}
+                try:
+                    self.bots[bid].write_panel_cmd({"action": "stop"})
+                except Exception:
+                    pass
+                if stop_processes:
+                    await self.bots[bid].stop()
+        return {"ok": True, "action": "stop", "stop_processes": stop_processes, "pair": self.build_pair_summary(pair_id)}
 
     async def stop_all(self) -> None:
         for b in list(self.bots.values()):
             await b.stop()
+
+    def sync_schematics_to_all_bots(self) -> int:
+        """Mirrors shared/schematics to any non-symlink bot schematic dirs (Windows fallback)."""
+        src_dir = get_shared_dir("schematics")
+        valid_exts = (".litematic", ".schem", ".schematic", ".nbt")
+        active = {
+            fn for fn in os.listdir(src_dir)
+            if fn.lower().endswith(valid_exts) and os.path.isfile(os.path.join(src_dir, fn))
+        }
+        synced = 0
+        for b in self.bots.values():
+            for dst_dir in (
+                os.path.join(b.game_dir, "schematics"),
+                os.path.join(b.game_dir, "corzclient", "schematics"),
+            ):
+                if os.path.islink(dst_dir):
+                    continue
+                os.makedirs(dst_dir, exist_ok=True)
+                for fn in list(os.listdir(dst_dir)):
+                    if fn.lower().endswith(valid_exts) and fn not in active:
+                        try:
+                            os.remove(os.path.join(dst_dir, fn))
+                        except OSError:
+                            pass
+                for fn in active:
+                    s = os.path.join(src_dir, fn)
+                    d = os.path.join(dst_dir, fn)
+                    if (not os.path.isfile(d)) or os.path.getsize(s) != os.path.getsize(d):
+                        try:
+                            shutil.copy2(s, d)
+                        except OSError:
+                            pass
+            synced += 1
+        return synced
 
     def sync_mods_to_all_bots(self) -> int:
         """Mirrors global shared/mods to any non-symlink bot mods/ dirs (Windows fallback)."""
