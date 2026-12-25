@@ -11,7 +11,7 @@ services:
       mountPath: /data
       sizeGB: 10
     envVars:
-      # --- Primary Bot (add more bots anytime inside the Web Command Panel!) ---
+      # --- Primary Bot (add Farm Pairs anytime inside the Web Command Panel) ---
       - key: MC_USERNAME
         sync: false
       - key: MC_UUID
@@ -24,29 +24,33 @@ services:
         value: "25565"
       - key: AUTO_CONNECT
         value: "true"
-      # --- Authenticated SOCKS5 Proxy (host:port:user:pass — keep secret!) ---
+      # --- Authenticated SOCKS5 Proxy (host:port:user:pass — keep secret) ---
       - key: PROXY_STRING
         sync: false
-      # --- Performance Defaults ---
+      # --- Zero-Lag Headless Engine Defaults (Render Pro Max: 12 vCPU / 96 GB RAM) ---
       - key: JVM_XMX
         value: 4G
       - key: LP_NUM_THREADS
-        value: auto
+        value: "1"
       - key: MC_MAX_FPS
-        value: "60"
+        value: "40"
       - key: MC_RENDER_DISTANCE
-        value: "4"
+        value: "8"
       - key: STREAM_FPS
-        value: "30"
-      # --- Command Panel Auth ---
+        value: "8"
       - key: ENABLE_NOVNC
-        value: "true"
+        value: "false"
+      # --- Admin & Client Panel Auth (set securely in Render Dashboard) ---
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
       - key: PANEL_PASSWORD
         sync: false
       - key: CLIENT_PASSWORD
         sync: false
       - key: CLIENT_MAX_INSTANCES
-        value: "10"
+        value: "6"
       - key: BUILDER_ROLE
         value: leader
       - key: EXTRA_JVM_ARGS

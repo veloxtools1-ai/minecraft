@@ -1,20 +1,31 @@
 #!/usr/bin/env python3
 """
-Multi-Bot Supervisor for CorzClient Render Scale Runner.
-Manages 1..N isolated Minecraft 1.21.11 Fabric instances inside one container:
-- Each bot gets its own Xvfb display (:99, :100, ...), openbox WM, loopback x11vnc,
-  loopback websockify (noVNC), local SOCKS5/direct tunnel port (25565, 25566, ...),
-  and gameDir (/data/bots/<id>) with shared symlinks to /data/mods and /data/schematics.
-- Persists bot definitions to /data/bots.json (0600 permissions; secrets never logged).
+Zero-Lag Headless Multi-Bot & Farm Pair Supervisor for Builder Render Runner.
+
+Key architecture features:
+  - Default render_mode="headless": -Dcorz.headless=true -Dcorz.renderProd=true -Dcorz.lockGui=true
+    -Dcorz.remoteTunnel=true -Dcorz.multiBotPort=<24865 + pair_index>, LP_NUM_THREADS=1,
+    tiny Xvfb 320x240x24, ZERO openbox/x11vnc/websockify/xdotool focus loop overhead.
+  - Admin-only optional render_mode="visual": 640x360x24, LP_NUM_THREADS=2, openbox,
+    on-demand ffmpeg capped at 8 FPS (stops automatically when viewer closes).
+  - Render/Simulation Distance = 8 chunks (keeps entire 77x84 farm loaded in ClientWorld).
+  - Java 25 low-pause Generational ZGC with pinned thread counts:
+    -Xms2G -Xmx4G -XX:+UseZGC -XX:ConcGCThreads=2 -XX:ParallelGCThreads=2 -XX:CICompilerCount=2 -XX:+AlwaysPreTouch
+  - Rotating 5 MB stdout.log + automatic pruning of old forensic logs / .log.gz archives.
+  - First-class Farm Pair data model (pairs.json) with unique per-pair MultiBot TCP ports
+    and zero-chat-leak atomic IPC (panel_cmd.json & status.json).
 """
+from __future__ import annotations
+
 import asyncio
+import hashlib
 import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 
@@ -23,26 +34,38 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import socks5_tunnel as st  # noqa: E402
+from watchdog import FleetWatchdog  # noqa: E402
 
 MC_BASE_DIR = os.environ.get("MC_DIR", "/app/minecraft")
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
-
-
-
-
 MC_PROFILE_API_URL = os.environ.get(
     "MC_PROFILE_API_URL", "https://api.minecraftservices.com/minecraft/profile"
 )
+BASE_MULTIBOT_PORT = 24865
+MAX_STDOUT_LOG_BYTES = 5 * 1024 * 1024  # 5 MB ring cap
+
+DEFAULT_PAIR_SETTINGS: dict[str, Any] = {
+    "fast_shop": False,
+    "skip_procurement": False,
+    "order_max_price": 50000,
+    "order_outbid": 1,
+    "skip_lava": False,
+    "skip_lower_basin": True,
+    "crafter_config": True,
+    "stop_on_staff": True,
+    "farm_phase": "All (L1-30)",
+    "build_pacing": 1,
+    "placement_delay": 20,
+    "use_stash_home": True,
+    "top5_bulk_order": True,
+}
 
 
 def clean_mc_token(raw_token: str) -> str:
-    """Strip accidental Bearer prefix, quotes, and whitespace/newlines from pasted SSIDs."""
     t = (raw_token or "").strip().strip('"').strip("'").strip()
     if t.lower().startswith("bearer "):
         t = t[7:].strip()
-    # Remove any embedded line breaks from terminal copy-paste
-    t = re.sub(r"[\r\n\t ]+", "", t)
-    return t
+    return re.sub(r"[\r\n\t ]+", "", t)
 
 
 def format_uuid_dashed(raw_uuid: str) -> str:
@@ -59,19 +82,9 @@ def format_uuid_undashed(raw_uuid: str) -> str:
 
 
 def fetch_mc_profile_from_token(raw_token: str, timeout: float = 10.0) -> dict[str, Any]:
-    """
-    Validate a Minecraft MSA access token (SSID) against Mojang's official profile endpoint
-    (same flow as Fabric-Session-Login's APIUtils.getProfileInfo).
-    Never logs or returns the token itself.
-    """
     token = clean_mc_token(raw_token)
     if not token or token == "0":
-        return {
-            "ok": False,
-            "valid": False,
-            "http_status": 0,
-            "error": "No access token provided.",
-        }
+        return {"ok": False, "valid": False, "http_status": 0, "error": "No access token provided."}
     import urllib.error
     import urllib.request
 
@@ -80,7 +93,7 @@ def fetch_mc_profile_from_token(raw_token: str, timeout: float = 10.0) -> dict[s
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/json",
-            "User-Agent": "CorzRenderRunner/2.0",
+            "User-Agent": "BuilderFleetRunner/2.0",
         },
         method="GET",
     )
@@ -99,28 +112,18 @@ def fetch_mc_profile_from_token(raw_token: str, timeout: float = 10.0) -> dict[s
                     "uuid_undashed": format_uuid_undashed(raw_id),
                     "uuid_dashed": format_uuid_dashed(raw_id),
                 }
-            return {
-                "ok": False,
-                "valid": False,
-                "http_status": status,
-                "error": f"Unexpected Mojang profile response (HTTP {status}).",
-            }
+            return {"ok": False, "valid": False, "http_status": status, "error": f"Unexpected profile response (HTTP {status})."}
     except urllib.error.HTTPError as exc:
         code = int(getattr(exc, "code", 0) or 0)
         if code in (401, 403):
-            msg = f"SSID / Access Token invalid or expired (Mojang HTTP {code}). Paste a fresh token."
+            msg = f"SSID / Access Token invalid or expired (HTTP {code}). Paste a fresh token."
         elif code == 404:
             msg = "This Microsoft account does not own a Minecraft Java profile (HTTP 404)."
         else:
             msg = f"Mojang profile API returned HTTP {code}."
         return {"ok": False, "valid": False, "http_status": code, "error": msg}
     except Exception as exc:
-        return {
-            "ok": False,
-            "valid": None,
-            "http_status": 0,
-            "error": f"Could not reach Mojang profile API: {exc}",
-        }
+        return {"ok": False, "valid": None, "http_status": 0, "error": f"Could not reach Mojang API: {exc}"}
 
 
 def resolve_mojang_uuid(username: str, current_uuid: str) -> str:
@@ -130,7 +133,7 @@ def resolve_mojang_uuid(username: str, current_uuid: str) -> str:
     try:
         import urllib.request
         url = f"https://api.mojang.com/users/profiles/minecraft/{username.strip()}"
-        req = urllib.request.Request(url, headers={"User-Agent": "CorzRenderRunner/2.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "BuilderFleetRunner/2.0"})
         with urllib.request.urlopen(req, timeout=8) as resp:
             d = json.loads(resp.read().decode("utf-8"))
             raw = d.get("id", "")
@@ -157,6 +160,10 @@ def get_system_mem() -> dict[str, float]:
 
 
 def get_storage_root() -> str:
+    override = os.environ.get("STORAGE_ROOT_OVERRIDE", "").strip()
+    if override:
+        os.makedirs(override, exist_ok=True)
+        return override
     if os.path.isdir(DATA_DIR) and os.access(DATA_DIR, os.W_OK):
         return DATA_DIR
     return MC_BASE_DIR
@@ -172,25 +179,90 @@ def get_bots_config_path() -> str:
     return os.path.join(get_storage_root(), "bots.json")
 
 
+def get_pairs_config_path() -> str:
+    return os.path.join(get_storage_root(), "pairs.json")
+
+
 def _sanitize_id(raw: str) -> str:
     s = re.sub(r"[^a-zA-Z0-9_-]+", "-", (raw or "").strip().lower()).strip("-")
     return s[:32] or f"bot-{int(time.time())}"
 
 
-def parse_resolution(raw: str | None) -> tuple[int, int]:
-    s = str(raw or os.environ.get("MC_RESOLUTION", "640x360")).lower().strip()
+def parse_resolution(raw: str | None, render_mode: str = "headless") -> tuple[int, int]:
+    if render_mode == "headless":
+        return 320, 240
+    s = str(raw or "640x360").lower().strip()
     m = re.match(r"^(\d{3,4})x(\d{3,4})$", s)
     if m:
-        w = max(480, min(1920, int(m.group(1))))
-        h = max(270, min(1080, int(m.group(2))))
+        w = max(320, min(1280, int(m.group(1))))
+        h = max(240, min(720, int(m.group(2))))
         return w, h
     return 640, 360
+
+
+def offline_player_uuid(username: str) -> str:
+    h = bytearray(hashlib.md5(f"OfflinePlayer:{username}".encode("utf-8")).digest())
+    h[6] = (h[6] & 0x0F) | 0x30
+    h[8] = (h[8] & 0x3F) | 0x80
+    hx = h.hex()
+    return f"{hx[0:8]}-{hx[8:12]}-{hx[12:16]}-{hx[16:20]}-{hx[20:32]}"
+
+
+def _rotate_and_prune_logs(game_dir: str) -> None:
+    """Cap stdout.log to 5 MB ring and prune old forensic/archived logs so /data never fills."""
+    logs_dir = os.path.join(game_dir, "logs")
+    stdout_path = os.path.join(logs_dir, "stdout.log")
+    try:
+        if os.path.isfile(stdout_path) and os.path.getsize(stdout_path) > MAX_STDOUT_LOG_BYTES:
+            with open(stdout_path, "rb") as f:
+                f.seek(-MAX_STDOUT_LOG_BYTES // 2, os.SEEK_END)
+                tail = f.read()
+            tmp = stdout_path + ".rot"
+            with open(tmp, "wb") as f:
+                f.write(b"=== [log rotated at 5MB cap] ===\n")
+                f.write(tail)
+            os.replace(tmp, stdout_path)
+    except Exception:
+        pass
+
+    try:
+        if os.path.isdir(logs_dir):
+            gz_files = sorted(
+                (os.path.getmtime(os.path.join(logs_dir, fn)), os.path.join(logs_dir, fn))
+                for fn in os.listdir(logs_dir)
+                if fn.endswith(".log.gz")
+            )
+            for _, fp in gz_files[:-3]:
+                try:
+                    os.remove(fp)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    for sub in (os.path.join("config", "corz-autobuilder"), "corz-autobuilder"):
+        fdir = os.path.join(game_dir, sub)
+        if not os.path.isdir(fdir):
+            continue
+        try:
+            debug_logs = sorted(
+                (os.path.getmtime(os.path.join(fdir, fn)), os.path.join(fdir, fn))
+                for fn in os.listdir(fdir)
+                if fn.startswith("placement-debug-") and fn.endswith(".log")
+            )
+            for _, fp in debug_logs[:-2]:
+                try:
+                    os.remove(fp)
+                except Exception:
+                    pass
+        except Exception:
+            pass
 
 
 class BotRuntime:
     def __init__(self, bot_id: str, slot: int, cfg: dict[str, Any]):
         self.bot_id = bot_id
-        self.slot = slot  # 0, 1, 2...
+        self.slot = slot
         self.cfg = cfg
         self.display_num = 99 + slot
         self.display = f":{self.display_num}"
@@ -203,27 +275,68 @@ class BotRuntime:
         self.procs: dict[str, subprocess.Popen] = {}
         self.mc_proc: subprocess.Popen | None = None
         self.watchdog_task: asyncio.Task | None = None
-        self.focus_task: asyncio.Task | None = None
         self.running = False
         self.started_at: float | None = None
         self.last_ping: dict[str, Any] = {}
         self.held_keys: set[str] = set()
         self.last_exit_code: int | None = None
-        self.last_error: str = ''
-        self.session_status: dict[str, Any] = {'state': 'unknown'}
+        self.last_error: str = ""
+        self.session_status: dict[str, Any] = {"state": "unknown"}
+        self.crash_timestamps: list[float] = []
 
     @property
     def username(self) -> str:
-        return str(self.cfg.get('username') or self.bot_id)
+        return str(self.cfg.get("username") or self.bot_id)
+
+    @property
+    def render_mode(self) -> str:
+        m = str(self.cfg.get("render_mode") or "headless").strip().lower()
+        return "visual" if m == "visual" else "headless"
+
+    @property
+    def multibot_port(self) -> int:
+        try:
+            p = int(self.cfg.get("multibot_port") or BASE_MULTIBOT_PORT)
+            return p if 1024 <= p <= 65535 else BASE_MULTIBOT_PORT
+        except (TypeError, ValueError):
+            return BASE_MULTIBOT_PORT
+
+    def ipc_dir(self) -> str:
+        d = os.path.join(self.game_dir, "config", "corz-autobuilder")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def write_panel_cmd(self, payload: dict[str, Any]) -> str:
+        """Atomically writes panel_cmd.json for zero-chat-leak JVM IPC (polled every 5 ticks)."""
+        d = self.ipc_dir()
+        dst = os.path.join(d, "panel_cmd.json")
+        tmp = dst + ".tmp"
+        body = dict(payload)
+        body["ts_ms"] = int(time.time() * 1000)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(body, f, separators=(",", ":"))
+        os.replace(tmp, dst)
+        return dst
+
+    def read_status_json(self) -> dict[str, Any] | None:
+        for rel in (os.path.join("config", "corz-autobuilder", "status.json"), os.path.join("corz-autobuilder", "status.json")):
+            p = os.path.join(self.game_dir, rel)
+            if os.path.isfile(p):
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                    if isinstance(data, dict):
+                        return data
+                except Exception:
+                    pass
+        return None
 
     def ensure_game_dir(self) -> None:
         os.makedirs(self.game_dir, exist_ok=True)
-        os.makedirs(os.path.join(self.game_dir, "config"), exist_ok=True)
+        os.makedirs(os.path.join(self.game_dir, "config", "corz-autobuilder"), exist_ok=True)
         os.makedirs(os.path.join(self.game_dir, "logs"), exist_ok=True)
-        os.makedirs(os.path.join(self.game_dir, "corz-autobuilder"), exist_ok=True)
-
-        # Shared mods/, schematics/, and corzclient/schematics/ across all bots
         os.makedirs(os.path.join(self.game_dir, "corzclient"), exist_ok=True)
+
         link_specs = [
             ("mods", os.path.join(self.game_dir, "mods")),
             ("schematics", os.path.join(self.game_dir, "schematics")),
@@ -231,33 +344,35 @@ class BotRuntime:
         ]
         for shared_sub, link_path in link_specs:
             target = get_shared_dir(shared_sub)
-            if os.path.islink(link_path):
-                if os.readlink(link_path) != target:
-                    os.unlink(link_path)
+            try:
+                if os.path.islink(link_path):
+                    if os.readlink(link_path) != target:
+                        os.unlink(link_path)
+                        os.symlink(target, link_path)
+                elif os.path.exists(link_path):
+                    shutil.rmtree(link_path)
                     os.symlink(target, link_path)
-            elif os.path.exists(link_path):
-                shutil.rmtree(link_path)
-                os.symlink(target, link_path)
-            else:
-                os.symlink(target, link_path)
+                else:
+                    os.symlink(target, link_path)
+            except OSError:
+                # Windows local test fallback where symlinks require admin privilege
+                os.makedirs(link_path, exist_ok=True)
 
-        # Seed tuned PC-matched options.txt
         opts_dst = os.path.join(self.game_dir, "options.txt")
         opts_src = "/app/defaults/options.txt"
         if not os.path.isfile(opts_dst) and os.path.isfile(opts_src):
             shutil.copy2(opts_src, opts_dst)
         if os.path.isfile(opts_dst):
             txt = open(opts_dst, "r", encoding="utf-8", errors="replace").read()
-            w, h = parse_resolution(self.cfg.get("resolution"))
-            max_fps = str(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "60"))
-            rd = str(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "3"))
-            gui_scale = "1" if w <= 720 else "2"
+            w, h = parse_resolution(self.cfg.get("resolution"), self.render_mode)
+            max_fps = str(int(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "40") or "40"))
+            rd = str(max(6, min(10, int(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "8") or "8"))))
             txt = re.sub(r"^maxFps:.*$", f"maxFps:{max_fps}", txt, flags=re.M)
             txt = re.sub(r"^renderDistance:.*$", f"renderDistance:{rd}", txt, flags=re.M)
             txt = re.sub(r"^simulationDistance:.*$", f"simulationDistance:{rd}", txt, flags=re.M)
             txt = re.sub(r"^overrideWidth:.*$", f"overrideWidth:{w}", txt, flags=re.M)
             txt = re.sub(r"^overrideHeight:.*$", f"overrideHeight:{h}", txt, flags=re.M)
-            txt = re.sub(r"^guiScale:.*$", f"guiScale:{gui_scale}", txt, flags=re.M)
+            txt = re.sub(r"^guiScale:.*$", "guiScale:1", txt, flags=re.M)
             txt = re.sub(r"^syncChunkWrites:.*$", "syncChunkWrites:false", txt, flags=re.M)
             txt = re.sub(r"^pauseOnLostFocus:.*$", "pauseOnLostFocus:false", txt, flags=re.M)
             if re.search(r"^inactivityFpsLimit:", txt, flags=re.M):
@@ -271,19 +386,14 @@ class BotRuntime:
 
     def write_proxy_file(self) -> None:
         os.makedirs(self.game_dir, exist_ok=True)
-        proxy_cfg = {
-            "enabled": bool(self.cfg.get("proxy_enabled", False) and self.cfg.get("proxy_host")),
-            "proxy_host": str(self.cfg.get("proxy_host", "")).strip(),
-            "proxy_port": int(self.cfg.get("proxy_port", 1080) or 1080),
-            "proxy_user": str(self.cfg.get("proxy_user", "")),
-            "proxy_pass": str(self.cfg.get("proxy_pass", "")),
-            "server_host": str(self.cfg.get("server_host", "donutsmp.net")).strip() or "donutsmp.net",
-            "server_port": int(self.cfg.get("server_port", 25565) or 25565),
-        }
+        proxy_cfg = self.get_effective_proxy_cfg()
         tmp = self.proxy_file + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(proxy_cfg, f, indent=2)
-        os.chmod(tmp, 0o600)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
         os.replace(tmp, self.proxy_file)
 
     def get_effective_proxy_cfg(self) -> dict[str, Any]:
@@ -309,15 +419,30 @@ class BotRuntime:
             pass
         return 0.0
 
-    def public_summary(self) -> dict[str, Any]:
+    def public_summary(self, watchdog: FleetWatchdog | None = None) -> dict[str, Any]:
         mc_alive = bool(self.mc_proc and self.mc_proc.poll() is None)
+        st_json = self.read_status_json()
+        wd = (
+            watchdog.evaluate(
+                self.bot_id,
+                running=self.running,
+                mc_running=mc_alive,
+                session_status=self.session_status,
+                crash_timestamps=self.crash_timestamps,
+                status_json=st_json,
+            )
+            if watchdog is not None
+            else {"code": "IDLE", "label": "IDLE", "severity": "neutral", "alert": False, "reason": ""}
+        )
         return {
             "id": self.bot_id,
             "slot": self.slot,
-            "username": self.cfg.get("username", "CorzBot"),
+            "username": self.cfg.get("username", "FarmBot"),
             "role": self.cfg.get("role", ""),
-            "supply_mode": self.cfg.get("supply_mode", "auto"),
-            "jvm_xmx": self.cfg.get("jvm_xmx", "3G"),
+            "pair_id": self.cfg.get("pair_id", ""),
+            "multibot_port": self.multibot_port,
+            "render_mode": self.render_mode,
+            "jvm_xmx": self.cfg.get("jvm_xmx", "4G"),
             "auto_start": bool(self.cfg.get("auto_start", True)),
             "running": self.running,
             "mc_running": mc_alive,
@@ -332,35 +457,37 @@ class BotRuntime:
             "has_access_token": bool(self.cfg.get("access_token") and self.cfg.get("access_token") != "0"),
             "account_mode": "msa" if (self.cfg.get("access_token") and self.cfg.get("access_token") != "0") else "cracked",
             "uuid": self.cfg.get("uuid", "00000000-0000-0000-0000-000000000000"),
-            "max_fps": int(self.cfg.get("max_fps") or os.environ.get("MC_MAX_FPS", "60")),
-            "render_distance": int(self.cfg.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "3")),
-            "resolution": "{}x{}".format(*parse_resolution(self.cfg.get("resolution"))),
+            "max_fps": int(self.cfg.get("max_fps") or 40),
+            "render_distance": max(6, min(10, int(self.cfg.get("render_distance") or 8))),
+            "resolution": "{}x{}".format(*parse_resolution(self.cfg.get("resolution"), self.render_mode)),
             "proxy": st.safe_public_config(self.get_effective_proxy_cfg()),
             "last_ping": self.last_ping,
             "session_status": self.session_status,
+            "engine_status": st_json,
+            "watchdog": wd,
         }
 
     async def start(self) -> None:
         if self.running:
             return
         self.ensure_game_dir()
+        _rotate_and_prune_logs(self.game_dir)
         self.running = True
         self.started_at = time.time()
 
+        is_visual = self.render_mode == "visual"
         env = os.environ.copy()
         env["DISPLAY"] = self.display
         env["LIBGL_ALWAYS_SOFTWARE"] = "1"
         env["GALLIUM_DRIVER"] = "llvmpipe"
         env.pop("MESA_GL_VERSION_OVERRIDE", None)
         env.pop("MESA_GLSL_VERSION_OVERRIDE", None)
-        cpu_cnt = os.cpu_count() or 2
-        default_lp = str(min(8, max(3, cpu_cnt // 2 if cpu_cnt >= 6 else cpu_cnt)))
-        raw_lp = str(self.cfg.get("lp_threads") or os.environ.get("LP_NUM_THREADS") or "").strip().lower()
-        env["LP_NUM_THREADS"] = default_lp if (not raw_lp or raw_lp == "auto") else raw_lp
+        # Strict llvmpipe thread pinning: 1 thread in headless (0 CPU starvation), 2 threads in Admin visual debug
+        env["LP_NUM_THREADS"] = "2" if is_visual else "1"
         env["ALSOFT_DRIVERS"] = "null"
 
-        # 1. Xvfb + openbox (if available in container)
-        lock_file = f"/tmp/.X{self.display_num}-lock"
+        tmp_dir = tempfile.gettempdir()
+        lock_file = os.path.join(tmp_dir, f".X{self.display_num}-lock")
         if os.path.exists(lock_file):
             try:
                 os.remove(lock_file)
@@ -368,8 +495,8 @@ class BotRuntime:
                 pass
 
         if shutil.which("Xvfb"):
-            xvfb_log = open(f"/tmp/xvfb_{self.bot_id}.log", "ab")
-            w, h = parse_resolution(self.cfg.get("resolution"))
+            xvfb_log = open(os.path.join(tmp_dir, f"xvfb_{self.bot_id}.log"), "ab")
+            w, h = parse_resolution(self.cfg.get("resolution"), self.render_mode)
             self.procs["xvfb"] = subprocess.Popen(
                 ["Xvfb", self.display, "-screen", "0", f"{w}x{h}x24", "-ac", "+extension", "GLX", "+render", "-noreset"],
                 stdout=xvfb_log, stderr=subprocess.STDOUT,
@@ -381,12 +508,13 @@ class BotRuntime:
                         break
                 await asyncio.sleep(0.15)
 
-        if shutil.which("openbox"):
-            ob_log = open(f"/tmp/openbox_{self.bot_id}.log", "ab")
+        # Headless production mode launches ZERO window managers, ZERO VNC, ZERO websockify, ZERO xdotool focus loops!
+        if is_visual and shutil.which("openbox"):
+            ob_log = open(os.path.join(tmp_dir, f"openbox_{self.bot_id}.log"), "ab")
             self.procs["openbox"] = subprocess.Popen(["openbox"], env=env, stdout=ob_log, stderr=subprocess.STDOUT)
 
-        if os.environ.get("ENABLE_NOVNC", "true").lower() == "true" and shutil.which("x11vnc") and shutil.which("websockify"):
-            vnc_log = open(f"/tmp/x11vnc_{self.bot_id}.log", "ab")
+        if is_visual and os.environ.get("ENABLE_NOVNC", "false").lower() == "true" and shutil.which("x11vnc") and shutil.which("websockify"):
+            vnc_log = open(os.path.join(tmp_dir, f"x11vnc_{self.bot_id}.log"), "ab")
             self.procs["x11vnc"] = subprocess.Popen(
                 [
                     "x11vnc", "-display", self.display, "-localhost",
@@ -396,13 +524,13 @@ class BotRuntime:
                 ],
                 stdout=vnc_log, stderr=subprocess.STDOUT,
             )
-            ws_log = open(f"/tmp/novnc_{self.bot_id}.log", "ab")
+            ws_log = open(os.path.join(tmp_dir, f"novnc_{self.bot_id}.log"), "ab")
             self.procs["websockify"] = subprocess.Popen(
                 ["websockify", "--web=/usr/share/novnc/", f"127.0.0.1:{self.novnc_port}", f"localhost:{self.vnc_port}"],
                 stdout=ws_log, stderr=subprocess.STDOUT,
             )
 
-        # 2. Per-bot local SOCKS5/Direct tunnel
+        # Per-bot local SOCKS5/Direct tunnel
         t_env = env.copy()
         t_env["LOCAL_TUNNEL_PORT"] = str(self.tunnel_port)
         t_env["RUNTIME_PROXY_FILE"] = self.proxy_file
@@ -410,31 +538,45 @@ class BotRuntime:
         t_env["SERVER_PORT"] = str(self.cfg.get("server_port", 25565))
         t_env.pop("PROXY_STRING", None)
         t_env.pop("PROXY_HOST", None)
-        t_log = open(f"/tmp/tunnel_{self.bot_id}.log", "ab")
+        t_log = open(os.path.join(tmp_dir, f"tunnel_{self.bot_id}.log"), "ab")
         self.procs["tunnel"] = subprocess.Popen(
             [sys.executable, os.path.join(SCRIPT_DIR, "socks5_tunnel.py")],
             env=t_env, stdout=t_log, stderr=subprocess.STDOUT,
         )
 
-        # 3. Focus keeper + MC Watchdog
-        self.focus_task = asyncio.create_task(self._focus_loop(env))
         self.watchdog_task = asyncio.create_task(self._mc_watchdog_loop(env))
 
-    async def _focus_loop(self, env: dict[str, str]) -> None:
-        while self.running:
-            try:
-                if shutil.which("xdotool"):
-                    r = subprocess.run(
-                        ["xdotool", "search", "--name", "Minecraft"],
-                        env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=2,
-                    )
-                    if r.returncode == 0 and r.stdout.strip():
-                        wid = r.stdout.strip().splitlines()[0]
-                        subprocess.run(["xdotool", "windowactivate", wid], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-                        subprocess.run(["xdotool", "windowfocus", wid], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-            except Exception:
-                pass
-            await asyncio.sleep(5)
+    def build_jvm_args(self, meta: dict[str, Any]) -> list[str]:
+        xmx = str(self.cfg.get("jvm_xmx") or os.environ.get("JVM_XMX", "4G"))
+        srv_host_lc = str(self.cfg.get("server_host") or "").strip().lower()
+        is_local_target = srv_host_lc in ("127.0.0.1", "localhost", "::1", "0.0.0.0") or srv_host_lc.startswith("127.")
+        xms_val = "2G" if str(xmx).upper() in ("4G", "3G", "5G", "6G", "8G") else "1G"
+        args = [
+            "java",
+            f"-Xms{xms_val}",
+            f"-Xmx{xmx}",
+            "-XX:+UseZGC",
+            "-XX:ConcGCThreads=2",
+            "-XX:ParallelGCThreads=2",
+            "-XX:CICompilerCount=2",
+            "-XX:+AlwaysPreTouch",
+            f"-Djava.library.path={meta['natives_dir']}",
+            f"-Dorg.lwjgl.librarypath={meta['natives_dir']}",
+            "-Dminecraft.launcher.brand=builder-runner",
+            "-Dminecraft.launcher.version=2.0.80",
+            "-Dcorz.renderProd=true",
+            "-Dcorz.lockGui=true",
+            f"-Dcorz.multiBotPort={self.multibot_port}",
+            "-Dcorz.localWorld=true" if is_local_target else "-Dcorz.remoteTunnel=true",
+        ]
+        if self.render_mode == "headless":
+            args.append("-Dcorz.headless=true")
+        else:
+            args.append("-Dcorz.headlessRender=true")
+        extra = os.environ.get("EXTRA_JVM_ARGS", "").strip()
+        if extra:
+            args.extend(extra.split())
+        return args
 
     async def _mc_watchdog_loop(self, env: dict[str, str]) -> None:
         meta_path = os.path.join(MC_BASE_DIR, "launch_meta.json")
@@ -446,16 +588,15 @@ class BotRuntime:
             meta = json.load(f)
 
         while self.running:
-            xmx = str(self.cfg.get("jvm_xmx") or os.environ.get("JVM_XMX", "2G"))
-            username = str(self.cfg.get("username") or "CorzBot").strip()
+            _rotate_and_prune_logs(self.game_dir)
+            username = str(self.cfg.get("username") or "FarmBot").strip()
             uuid_val = str(self.cfg.get("uuid") or "00000000-0000-0000-0000-000000000000").strip()
-            token = clean_mc_token(str(self.cfg.get("access_token") or "0"))
-            if not token:
-                token = "0"
+            token = clean_mc_token(str(self.cfg.get("access_token") or "0")) or "0"
             user_type = "legacy" if token == "0" else "msa"
             uuid_cli = format_uuid_undashed(uuid_val)
+
             if user_type == "msa":
-                prof = fetch_mc_profile_from_token(token)
+                prof = await asyncio.to_thread(fetch_mc_profile_from_token, token)
                 if prof.get("ok"):
                     username = prof["username"]
                     uuid_val = prof["uuid_dashed"]
@@ -478,70 +619,21 @@ class BotRuntime:
                         "checked_at": int(time.time()),
                     }
                     self.last_error = self.session_status["error"]
-                    print(f"[bot-manager] {self.bot_id} AUTH WARNING: {self.last_error}", flush=True)
-                    resolved = resolve_mojang_uuid(username, uuid_val)
-                    uuid_cli = format_uuid_undashed(resolved)
+                    print(f"[bot-manager] {self.bot_id} AUTH ERROR: {self.last_error}", flush=True)
+                    await asyncio.sleep(30.0)
+                    continue
                 else:
                     self.session_status = {
                         "state": "unverified",
-                        "error": prof.get("error", "Mojang API unreachable"),
+                        "error": prof.get("error", "Profile API unreachable"),
                         "checked_at": int(time.time()),
                     }
-                    resolved = resolve_mojang_uuid(username, uuid_val)
-                    if resolved != uuid_val:
-                        uuid_val = resolved
-                        self.cfg["uuid"] = resolved
-                    uuid_cli = format_uuid_undashed(uuid_val)
+                    uuid_cli = format_uuid_undashed(resolve_mojang_uuid(username, uuid_val))
             else:
                 self.session_status = {"state": "cracked", "checked_at": int(time.time())}
-            role = str(self.cfg.get("role") or "").strip()
 
-            srv_host_lc = str(self.cfg.get("server_host") or "").strip().lower()
-            is_local_target = srv_host_lc in ("127.0.0.1", "localhost", "::1", "0.0.0.0") or srv_host_lc.startswith("127.")
-            xms_val = "1G" if (str(xmx).upper().endswith("G") and int(re.sub(r"[^0-9]", "", str(xmx)) or "1") >= 2) else "512M"
-            jvm_args = [
-                "java",
-                f"-Xms{xms_val}",
-                f"-Xmx{xmx}",
-                "-XX:+UseG1GC",
-                "-XX:MaxGCPauseMillis=25",
-                f"-Djava.library.path={meta['natives_dir']}",
-                f"-Dorg.lwjgl.librarypath={meta['natives_dir']}",
-                "-Dminecraft.launcher.brand=corz-render",
-                "-Dminecraft.launcher.version=2.0.1",
-                "-Dcorz.localWorld=true" if is_local_target else "-Dcorz.remoteTunnel=true",
-            ]
-            if role and (self.cfg.get("overnight_enabled") or os.environ.get("ENABLE_OVERNIGHT_HARNESS", "false").lower() == "true"):
-                supply_mode = str(self.cfg.get("supply_mode") or "auto").strip().lower()
-                if supply_mode == "auto":
-                    use_real_server = not is_local_target
-                    use_order_gui = use_real_server
-                elif supply_mode == "real_order":
-                    use_real_server = True
-                    use_order_gui = True
-                elif supply_mode == "real_chests":
-                    use_real_server = True
-                    use_order_gui = False
-                else:
-                    use_real_server = False
-                    use_order_gui = False
-                jvm_args.extend([
-                    f"-Dcorz.overnightRole={role}",
-                    f"-Dcorz.overnightSchematic={self.cfg.get('overnight_schematic', 'McDs_64_Module_Farm_CLEAN_42552_NoDecor.litematic')}",
-                    f"-Dcorz.overnightPaste={int(self.cfg.get('overnight_paste', 0) or 0)}",
-                    f"-Dcorz.overnightBuild={int(self.cfg.get('overnight_build', 30) or 30)}",
-                    "-Dcorz.overnightMaxTicks=720000",
-                    "-Dcorz.overnightOriginX=0",
-                    "-Dcorz.overnightOriginZ=0",
-                ])
-                if use_real_server:
-                    jvm_args.append("-Dcorz.overnightRealServer=true")
-                if use_order_gui:
-                    jvm_args.append("-Dcorz.overnightUseOrder=true")
-            extra = os.environ.get("EXTRA_JVM_ARGS", "").strip()
-            if extra:
-                jvm_args.extend(extra.split())
-
+            w, h = parse_resolution(self.cfg.get("resolution"), self.render_mode)
+            jvm_args = self.build_jvm_args(meta)
             game_args = [
                 "-cp", meta["classpath"],
                 meta["main_class"],
@@ -553,8 +645,8 @@ class BotRuntime:
                 "--uuid", uuid_cli,
                 "--accessToken", token,
                 "--userType", user_type,
-                "--width", str(parse_resolution(self.cfg.get("resolution"))[0]),
-                "--height", str(parse_resolution(self.cfg.get("resolution"))[1]),
+                "--width", str(w),
+                "--height", str(h),
             ]
             srv_host_raw = str(self.cfg.get("server_host") or "donutsmp.net").strip() or "donutsmp.net"
             srv_port_raw = int(self.cfg.get("server_port") or 25565)
@@ -564,12 +656,12 @@ class BotRuntime:
                 game_args.extend(["--quickPlayMultiplayer", connect_target])
 
             print(
-                f"[bot-manager] Launching {self.bot_id} ({username}) on {self.display} -> {connect_target} (proxy={use_proxy_tunnel}, Xmx={xmx})",
+                f"[bot-manager] Launching {self.bot_id} ({username}) mode={self.render_mode} port={self.multibot_port} -> {connect_target}",
                 flush=True,
             )
             stdout_path = os.path.join(self.game_dir, "logs", "stdout.log")
             mc_log = open(stdout_path, "ab", buffering=0)
-            mc_log.write(f"\n=== [boot] Launching Minecraft ({username}, Xmx={xmx}) ===\n".encode("utf-8"))
+            mc_log.write(f"\n=== [boot] Launching {username} mode={self.render_mode} mbPort={self.multibot_port} ===\n".encode("utf-8"))
             if self.session_status.get("state") != "invalid":
                 self.last_error = ""
             self.mc_proc = subprocess.Popen(
@@ -579,8 +671,13 @@ class BotRuntime:
                 stdout=mc_log,
                 stderr=subprocess.STDOUT,
             )
+            rot_counter = 0
             while self.running and self.mc_proc.poll() is None:
-                await asyncio.sleep(1.0)
+                await asyncio.sleep(2.0)
+                rot_counter += 1
+                if rot_counter >= 30:
+                    rot_counter = 0
+                    _rotate_and_prune_logs(self.game_dir)
             try:
                 mc_log.close()
             except Exception:
@@ -589,11 +686,9 @@ class BotRuntime:
                 break
             code = self.mc_proc.returncode
             self.last_exit_code = code
-            try:
-                tail = open(stdout_path, "r", encoding="utf-8", errors="replace").read().splitlines()[-8:]
-                self.last_error = f"Exited with code {code}: " + (" | ".join(tail[-2:]) if tail else "no output (possible OOM kill — try lowering JVM RAM)")
-            except Exception:
-                self.last_error = f"Exited with code {code}"
+            now_t = time.time()
+            self.crash_timestamps = [t for t in self.crash_timestamps if now_t - t <= 600.0] + [now_t]
+            self.last_error = f"Process exited with code {code}"
             print(f"[bot-manager] {self.bot_id} {self.last_error}; restarting in 5s...", flush=True)
             await asyncio.sleep(5.0)
 
@@ -608,14 +703,14 @@ class BotRuntime:
                 self.mc_proc.terminate()
             except Exception:
                 pass
-            return {"ok": True, "message": f"Restarting {self.bot_id} (SIGTERM sent to PID {pid}); back in ~5s."}
-        return {"ok": True, "message": f"{self.bot_id} watchdog will launch Minecraft shortly."}
+            return {"ok": True, "message": f"Restarting {self.bot_id} (PID {pid})."}
+        return {"ok": True, "message": f"{self.bot_id} will relaunch shortly."}
 
     async def stop(self) -> None:
         self.running = False
-        for t in (self.focus_task, self.watchdog_task):
-            if t:
-                t.cancel()
+        if self.watchdog_task:
+            self.watchdog_task.cancel()
+            self.watchdog_task = None
         if self.mc_proc and self.mc_proc.poll() is None:
             try:
                 self.mc_proc.terminate()
@@ -626,7 +721,7 @@ class BotRuntime:
                 except Exception:
                     pass
         self.mc_proc = None
-        for name, p in list(self.procs.items()):
+        for _, p in list(self.procs.items()):
             if p and p.poll() is None:
                 try:
                     p.terminate()
@@ -635,121 +730,13 @@ class BotRuntime:
         self.procs.clear()
 
 
-def offline_player_uuid(username: str) -> str:
-    """Compute exact Minecraft Java offline-mode v3 UUID for ops.json."""
-    import hashlib
-    h = bytearray(hashlib.md5(f"OfflinePlayer:{username}".encode("utf-8")).digest())
-    h[6] = (h[6] & 0x0F) | 0x30
-    h[8] = (h[8] & 0x3F) | 0x80
-    hx = h.hex()
-    return f"{hx[0:8]}-{hx[8:12]}-{hx[12:16]}-{hx[16:20]}-{hx[20:32]}"
-
-
-class LocalLanServer:
-    """Embedded official Vanilla 1.21.11 LAN/Superflat server on 127.0.0.1:25599 for 2-bot overnight builds."""
-    def __init__(self, port: int = 25599) -> None:
-        self.port = port
-        self.proc: subprocess.Popen | None = None
-        self.world_dir = os.path.join(get_storage_root(), "local-world")
-        self.log_path = os.path.join(self.world_dir, "server.log")
-
-    def is_running(self) -> bool:
-        return bool(self.proc and self.proc.poll() is None)
-
-    async def start(self, op_names: list[str], xmx: str = "4G") -> dict[str, Any]:
-        jar = os.path.join(MC_BASE_DIR, "server.jar")
-        if not os.path.isfile(jar):
-            raise FileNotFoundError(f"Vanilla server.jar not found at {jar}. Rebuild Docker image to fetch it.")
-        os.makedirs(self.world_dir, exist_ok=True)
-        with open(os.path.join(self.world_dir, "eula.txt"), "w", encoding="utf-8") as f:
-            f.write("eula=true\n")
-        props = (
-            f"server-ip=127.0.0.1\n"
-            f"server-port={self.port}\n"
-            "online-mode=false\n"
-            "level-type=minecraft\\:flat\n"
-            "gamemode=survival\n"
-            "difficulty=peaceful\n"
-            "spawn-protection=0\n"
-            "view-distance=12\n"
-            "simulation-distance=12\n"
-            "allow-flight=true\n"
-            "enable-command-block=true\n"
-            "max-players=10\n"
-            "spawn-monsters=false\n"
-            "spawn-animals=false\n"
-            "enforce-secure-profile=false\n"
-        )
-        with open(os.path.join(self.world_dir, "server.properties"), "w", encoding="utf-8") as f:
-            f.write(props)
-        ops = [
-            {"uuid": offline_player_uuid(n), "name": n, "level": 4, "bypassesPlayerLimit": True}
-            for n in op_names
-        ]
-        with open(os.path.join(self.world_dir, "ops.json"), "w", encoding="utf-8") as f:
-            json.dump(ops, f, indent=2)
-
-        if not self.is_running():
-            log_f = open(self.log_path, "ab", buffering=0)
-            srv_xms = "2G" if str(xmx).upper().endswith("G") else "512M"
-            self.proc = subprocess.Popen(
-                ["java", f"-Xms{srv_xms}", f"-Xmx{xmx}", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=25", "-jar", jar, "nogui"],
-                cwd=self.world_dir,
-                stdin=subprocess.PIPE,
-                stdout=log_f,
-                stderr=subprocess.STDOUT,
-            )
-            # Wait up to 45s for port 25599 to accept connections
-            import socket
-            ready = False
-            for _ in range(90):
-                if not self.is_running():
-                    raise RuntimeError("Local 1.21.11 LAN server exited early. Check /data/local-world/server.log.")
-                try:
-                    with socket.create_connection(("127.0.0.1", self.port), timeout=0.5):
-                        ready = True
-                        break
-                except OSError:
-                    await asyncio.sleep(0.5)
-            if not ready:
-                raise RuntimeError(f"Local 1.21.11 LAN server did not open port {self.port} within 45s.")
-            if self.proc.stdin:
-                for n in op_names:
-                    try:
-                        self.proc.stdin.write(f"op {n}\n".encode("utf-8"))
-                    except Exception:
-                        pass
-                try:
-                    self.proc.stdin.write(b"gamerule doDaylightCycle false\ntime set noon\ngamerule doWeatherCycle false\nforceload add -16 -112 112 16\n")
-                    self.proc.stdin.flush()
-                except Exception:
-                    pass
-        return {"ok": True, "port": self.port, "pid": self.proc.pid if self.proc else None}
-
-    async def stop(self) -> None:
-        if self.is_running() and self.proc:
-            try:
-                if self.proc.stdin:
-                    self.proc.stdin.write(b"stop\n")
-                    self.proc.stdin.flush()
-                self.proc.wait(timeout=8)
-            except Exception:
-                try:
-                    self.proc.terminate()
-                    self.proc.wait(timeout=4)
-                except Exception:
-                    try:
-                        self.proc.kill()
-                    except Exception:
-                        pass
-        self.proc = None
-
-
 class BotManager:
     def __init__(self) -> None:
         self.bots: dict[str, BotRuntime] = {}
-        self.lan_server = LocalLanServer(25599)
-        self._load_or_seed()
+        self.pairs: dict[str, dict[str, Any]] = {}
+        self.watchdog = FleetWatchdog()
+        self._load_bots()
+        self._load_pairs()
 
     def _next_free_slot(self) -> int:
         used = {b.slot for b in self.bots.values()}
@@ -757,6 +744,13 @@ class BotManager:
         while slot in used:
             slot += 1
         return slot
+
+    def _next_free_multibot_port(self) -> int:
+        used = {int(p.get("multibot_port") or BASE_MULTIBOT_PORT) for p in self.pairs.values()}
+        port = BASE_MULTIBOT_PORT
+        while port in used:
+            port += 1
+        return port
 
     def _save_bots_json(self) -> None:
         path = get_bots_config_path()
@@ -770,10 +764,26 @@ class BotManager:
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
-        os.chmod(tmp, 0o600)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
         os.replace(tmp, path)
 
-    def _load_or_seed(self) -> None:
+    def _save_pairs_json(self) -> None:
+        path = get_pairs_config_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        data = {"pairs": list(self.pairs.values())}
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, path)
+
+    def _load_bots(self) -> None:
         path = get_bots_config_path()
         if os.path.isfile(path):
             try:
@@ -783,13 +793,17 @@ class BotManager:
                     bid = _sanitize_id(item.get("id") or item.get("username") or "bot-1")
                     slot = int(item.get("slot", self._next_free_slot()))
                     cfg = {k: v for k, v in item.items() if k not in ("id", "slot")}
-                    if "resolution" not in cfg:
-                        cfg["resolution"] = "640x360"
-                    if not cfg.get("fps_upgraded_60_v2"):
-                        if int(cfg.get("max_fps") or 0) <= 25:
-                            cfg["max_fps"] = max(60, int(os.environ.get("MC_MAX_FPS", "60") or "60"))
-                        cfg["fps_upgraded_60"] = True
-                        cfg["fps_upgraded_60_v2"] = True
+                    if "render_mode" not in cfg:
+                        cfg["render_mode"] = "headless"
+                        migrated = True
+                    if int(cfg.get("render_distance") or 0) < 6:
+                        cfg["render_distance"] = 8
+                        migrated = True
+                    if int(cfg.get("max_fps") or 0) > 40 or int(cfg.get("max_fps") or 0) <= 0:
+                        cfg["max_fps"] = 40
+                        migrated = True
+                    if not cfg.get("jvm_xmx"):
+                        cfg["jvm_xmx"] = "4G"
                         migrated = True
                     self.bots[bid] = BotRuntime(bid, slot, cfg)
                 if self.bots:
@@ -799,7 +813,7 @@ class BotManager:
             except Exception:
                 pass
 
-        # Seed default primary bot from Render Environment Variables
+        # Seed primary bot from env if configured
         ph, pp, pu, pw = "", 1080, "", ""
         p_enabled = False
         p_str = os.environ.get("PROXY_STRING", "").strip()
@@ -817,7 +831,7 @@ class BotManager:
             p_enabled = True
 
         default_cfg = {
-            "username": os.environ.get("MC_USERNAME", "CorzBot"),
+            "username": os.environ.get("MC_USERNAME", "FarmBot1"),
             "uuid": os.environ.get("MC_UUID", "00000000-0000-0000-0000-000000000000"),
             "access_token": os.environ.get("MC_ACCESS_TOKEN", "0"),
             "server_host": os.environ.get("SERVER_HOST", "donutsmp.net"),
@@ -828,21 +842,38 @@ class BotManager:
             "proxy_port": pp,
             "proxy_user": pu,
             "proxy_pass": pw,
-            "jvm_xmx": os.environ.get("JVM_XMX", "3G"),
-            "max_fps": max(60, int(os.environ.get("MC_MAX_FPS", "60") or "60")),
-            "render_distance": int(os.environ.get("MC_RENDER_DISTANCE", "3")),
-            "resolution": "640x360",
-            "fps_upgraded_60": True,
-            "fps_upgraded_60_v2": True,
-            "role": os.environ.get("CORZ_ROLE", "leader"),
-            "auto_start": True,
+            "jvm_xmx": os.environ.get("JVM_XMX", "4G"),
+            "max_fps": int(os.environ.get("MC_MAX_FPS", "40") or "40"),
+            "render_distance": int(os.environ.get("MC_RENDER_DISTANCE", "8") or "8"),
+            "resolution": "320x240",
+            "render_mode": "headless",
+            "multibot_port": BASE_MULTIBOT_PORT,
+            "role": os.environ.get("BUILDER_ROLE", "leader"),
+            "auto_start": False,
         }
         self.bots["bot-1"] = BotRuntime("bot-1", 0, default_cfg)
         self._save_bots_json()
 
+    def _load_pairs(self) -> None:
+        path = get_pairs_config_path()
+        if os.path.isfile(path):
+            try:
+                raw = json.load(open(path, "r", encoding="utf-8"))
+                for p in raw.get("pairs", []):
+                    pid = _sanitize_id(p.get("id") or p.get("name") or "pair-1")
+                    settings = dict(DEFAULT_PAIR_SETTINGS)
+                    if isinstance(p.get("settings"), dict):
+                        settings.update(p["settings"])
+                    p["id"] = pid
+                    p["settings"] = settings
+                    p["multibot_port"] = int(p.get("multibot_port") or self._next_free_multibot_port())
+                    self.pairs[pid] = p
+            except Exception:
+                pass
+
     async def start_auto_bots(self) -> None:
         for b in sorted(self.bots.values(), key=lambda x: x.slot):
-            if b.cfg.get("auto_start", True):
+            if b.cfg.get("auto_start", False):
                 await b.start()
 
     def get_bot(self, bot_id: str | None = None) -> BotRuntime:
@@ -853,19 +884,19 @@ class BotManager:
         return sorted(self.bots.values(), key=lambda x: x.slot)[0]
 
     def list_bots(self) -> list[dict[str, Any]]:
-        return [b.public_summary() for b in sorted(self.bots.values(), key=lambda x: x.slot)]
+        return [b.public_summary(self.watchdog) for b in sorted(self.bots.values(), key=lambda x: x.slot)]
 
     async def create_bot(self, data: dict[str, Any]) -> BotRuntime:
         acc_mode_pre = str(data.get("account_mode") or "").lower().strip()
         raw_tok_pre = "0" if acc_mode_pre == "cracked" else clean_mc_token(str(data.get("access_token") or "0"))
         resolved_prof: dict[str, Any] | None = None
-        if acc_mode_pre != "cracked" and raw_tok_pre and raw_tok_pre != "0":
-            resolved_prof = fetch_mc_profile_from_token(raw_tok_pre)
+        if acc_mode_pre != "cracked" and raw_tok_pre and raw_tok_pre != "0" and not data.get("_skip_mojang_check"):
+            resolved_prof = await asyncio.to_thread(fetch_mc_profile_from_token, raw_tok_pre)
             if resolved_prof.get("http_status") in (401, 403, 404):
                 raise ValueError(resolved_prof.get("error") or "SSID / Access Token rejected by Mojang.")
         username = (resolved_prof["username"] if (resolved_prof and resolved_prof.get("ok")) else str(data.get("username") or "").strip())
         if not username:
-            raise ValueError("Username is required (or paste a valid MSA Access Token to auto-fill).")
+            raise ValueError("Username is required (or paste a valid MSA Access Token).")
         base_id = _sanitize_id(data.get("id") or username)
         bid = base_id
         n = 2
@@ -885,23 +916,24 @@ class BotManager:
             pu = str(data.get("proxy_user") or "")
             pw = str(data.get("proxy_pass") or "")
 
-        acc_mode = acc_mode_pre
         raw_tok = raw_tok_pre or "0"
-        if acc_mode == "cracked":
+        if acc_mode_pre == "cracked":
             raw_uuid = "00000000-0000-0000-0000-000000000000"
         elif resolved_prof and resolved_prof.get("ok"):
             raw_uuid = resolved_prof["uuid_dashed"]
         else:
             raw_uuid = format_uuid_dashed(str(data.get("uuid") or "00000000-0000-0000-0000-000000000000").strip())
+
+        rmode = "visual" if str(data.get("render_mode") or "headless").lower() == "visual" else "headless"
         cfg = {
             "username": username,
             "uuid": raw_uuid,
             "access_token": raw_tok,
-            "max_fps": int(data.get("max_fps") or max(60, int(os.environ.get("MC_MAX_FPS", "60") or "60"))),
-            "render_distance": int(data.get("render_distance") or os.environ.get("MC_RENDER_DISTANCE", "3")),
-            "resolution": "{}x{}".format(*parse_resolution(data.get("resolution"))),
-            "fps_upgraded_60": True,
-            "fps_upgraded_60_v2": True,
+            "max_fps": int(data.get("max_fps") or 40),
+            "render_distance": max(6, min(10, int(data.get("render_distance") or 8))),
+            "resolution": "{}x{}".format(*parse_resolution(data.get("resolution"), rmode)),
+            "render_mode": rmode,
+            "multibot_port": int(data.get("multibot_port") or BASE_MULTIBOT_PORT),
             "server_host": str(data.get("server_host") or os.environ.get("SERVER_HOST", "donutsmp.net")).strip(),
             "server_port": int(data.get("server_port") or os.environ.get("SERVER_PORT", "25565")),
             "auto_connect": bool(data.get("auto_connect", True)),
@@ -910,49 +942,22 @@ class BotManager:
             "proxy_port": pp,
             "proxy_user": pu,
             "proxy_pass": pw,
-            "jvm_xmx": str(data.get("jvm_xmx") or "2G").strip(),
+            "jvm_xmx": str(data.get("jvm_xmx") or os.environ.get("JVM_XMX", "4G")).strip(),
             "role": str(data.get("role") or "worker").strip(),
-            "supply_mode": str(data.get("supply_mode") or "auto").strip().lower(),
-            "auto_start": bool(data.get("auto_start", True)),
+            "pair_id": str(data.get("pair_id") or "").strip(),
+            "auto_start": bool(data.get("auto_start", False)),
         }
         bot = BotRuntime(bid, self._next_free_slot(), cfg)
         if resolved_prof and resolved_prof.get("ok"):
             bot.session_status = {"state": "valid", "username": username, "uuid": raw_uuid, "http_status": 200, "checked_at": int(time.time())}
-        elif acc_mode == "cracked":
+        elif acc_mode_pre == "cracked":
             bot.session_status = {"state": "cracked", "checked_at": int(time.time())}
         bot.ensure_game_dir()
         self.bots[bid] = bot
         self._save_bots_json()
-        if data.get("start_now", True):
+        if data.get("start_now", False):
             await bot.start()
         return bot
-
-    def update_bot_proxy(self, bot_id: str, update: dict[str, Any]) -> BotRuntime:
-        bot = self.get_bot(bot_id)
-        if "enabled" in update:
-            bot.cfg["proxy_enabled"] = bool(update["enabled"])
-        if "proxy_string" in update and isinstance(update["proxy_string"], str) and update["proxy_string"].strip():
-            ph, pp, pu, pw = st.parse_proxy_string(update["proxy_string"].strip())
-            bot.cfg.update(proxy_enabled=True, proxy_host=ph, proxy_port=pp, proxy_user=pu, proxy_pass=pw)
-        else:
-            if "proxy_host" in update and update["proxy_host"] is not None:
-                bot.cfg["proxy_host"] = str(update["proxy_host"]).strip()
-            if "proxy_port" in update and update["proxy_port"]:
-                bot.cfg["proxy_port"] = int(update["proxy_port"])
-            if "proxy_user" in update and update["proxy_user"] is not None:
-                bot.cfg["proxy_user"] = str(update["proxy_user"])
-            if "proxy_pass" in update and update["proxy_pass"] not in (None, ""):
-                bot.cfg["proxy_pass"] = str(update["proxy_pass"])
-        if update.get("server_host"):
-            bot.cfg["server_host"] = str(update["server_host"]).strip()
-        if update.get("server_port"):
-            bot.cfg["server_port"] = int(update["server_port"])
-        if bot.cfg.get("proxy_enabled") and not bot.cfg.get("proxy_host"):
-            raise ValueError("Proxy host is required when proxy is enabled.")
-        bot.write_proxy_file()
-        self._save_bots_json()
-        return bot
-
 
     def update_bot(self, bot_id: str, data: dict[str, Any]) -> BotRuntime:
         bot = self.get_bot(bot_id)
@@ -967,180 +972,297 @@ class BotManager:
         else:
             new_tok = clean_mc_token(str(data.get("access_token") or ""))
             if new_tok and new_tok != "0":
-                prof = fetch_mc_profile_from_token(new_tok)
-                if prof.get("http_status") in (401, 403, 404):
-                    raise ValueError(prof.get("error") or "SSID / Access Token rejected by Mojang.")
+                if not data.get("_skip_mojang_check"):
+                    prof = fetch_mc_profile_from_token(new_tok)
+                    if prof.get("http_status") in (401, 403, 404):
+                        raise ValueError(prof.get("error") or "SSID / Access Token rejected.")
+                    if prof.get("ok"):
+                        bot.cfg["username"] = prof["username"]
+                        bot.cfg["uuid"] = prof["uuid_dashed"]
+                        bot.session_status = {
+                            "state": "valid", "username": prof["username"], "uuid": prof["uuid_dashed"],
+                            "http_status": 200, "checked_at": int(time.time()),
+                        }
+                        bot.last_error = ""
                 bot.cfg["access_token"] = new_tok
-                if prof.get("ok"):
-                    bot.cfg["username"] = prof["username"]
-                    bot.cfg["uuid"] = prof["uuid_dashed"]
-                    bot.session_status = {
-                        "state": "valid",
-                        "username": prof["username"],
-                        "uuid": prof["uuid_dashed"],
-                        "http_status": 200,
-                        "checked_at": int(time.time()),
-                    }
-                    bot.last_error = ""
-                elif data.get("uuid") is not None and str(data.get("uuid")).strip():
-                    bot.cfg["uuid"] = format_uuid_dashed(str(data["uuid"]).strip())
             elif data.get("uuid") is not None and str(data.get("uuid")).strip():
                 bot.cfg["uuid"] = format_uuid_dashed(str(data["uuid"]).strip())
-        if data.get("jvm_xmx"):
-            bot.cfg["jvm_xmx"] = str(data["jvm_xmx"]).strip()
-        if data.get("role") is not None:
-            bot.cfg["role"] = str(data["role"]).strip()
-        if data.get("supply_mode") is not None:
-            bot.cfg["supply_mode"] = str(data["supply_mode"] or "auto").strip().lower()
-        if data.get("max_fps"):
-            bot.cfg["max_fps"] = int(data["max_fps"])
-        if data.get("render_distance"):
-            bot.cfg["render_distance"] = int(data["render_distance"])
-        if data.get("resolution"):
-            bot.cfg["resolution"] = "{}x{}".format(*parse_resolution(data["resolution"]))
-        if data.get("server_host"):
-            bot.cfg["server_host"] = str(data["server_host"]).strip()
+
+        for key in ("jvm_xmx", "role", "pair_id", "server_host"):
+            if data.get(key) is not None and str(data.get(key)).strip():
+                bot.cfg[key] = str(data[key]).strip()
         if data.get("server_port"):
             bot.cfg["server_port"] = int(data["server_port"])
+        if data.get("max_fps"):
+            bot.cfg["max_fps"] = max(20, min(60, int(data["max_fps"])))
+        if data.get("render_distance"):
+            bot.cfg["render_distance"] = max(6, min(10, int(data["render_distance"])))
+        if data.get("render_mode") in ("headless", "visual"):
+            bot.cfg["render_mode"] = data["render_mode"]
+            bot.cfg["resolution"] = "320x240" if data["render_mode"] == "headless" else "640x360"
+        if data.get("resolution") and bot.render_mode == "visual":
+            bot.cfg["resolution"] = "{}x{}".format(*parse_resolution(data["resolution"], "visual"))
+        if data.get("multibot_port"):
+            p = int(data["multibot_port"])
+            if 1024 <= p <= 65535:
+                bot.cfg["multibot_port"] = p
         if data.get("proxy_string") is not None and str(data.get("proxy_string")).strip():
             ph, pp, pu, pw = st.parse_proxy_string(str(data["proxy_string"]).strip())
             bot.cfg.update(proxy_enabled=True, proxy_host=ph, proxy_port=pp, proxy_user=pu, proxy_pass=pw)
         elif "proxy_enabled" in data:
             bot.cfg["proxy_enabled"] = bool(data["proxy_enabled"])
+        for pk in ("proxy_host", "proxy_user"):
+            if data.get(pk) is not None:
+                bot.cfg[pk] = str(data[pk]).strip()
+        if data.get("proxy_port"):
+            bot.cfg["proxy_port"] = int(data["proxy_port"])
+        if data.get("proxy_pass") not in (None, ""):
+            bot.cfg["proxy_pass"] = str(data["proxy_pass"])
+
         bot.ensure_game_dir()
         self._save_bots_json()
         return bot
 
+    def update_bot_proxy(self, bot_id: str, update: dict[str, Any]) -> BotRuntime:
+        return self.update_bot(bot_id, {
+            "proxy_enabled": update.get("enabled", update.get("proxy_enabled")),
+            "proxy_string": update.get("proxy_string"),
+            "proxy_host": update.get("proxy_host"),
+            "proxy_port": update.get("proxy_port"),
+            "proxy_user": update.get("proxy_user"),
+            "proxy_pass": update.get("proxy_pass"),
+            "server_host": update.get("server_host"),
+            "server_port": update.get("server_port"),
+        })
+
     async def delete_bot(self, bot_id: str) -> None:
         if bot_id not in self.bots:
             raise KeyError(f"Bot not found: {bot_id}")
-        if len(self.bots) <= 1:
-            raise ValueError("Cannot delete the last remaining bot.")
         bot = self.bots.pop(bot_id)
+        self.watchdog.reset_bot(bot_id)
         await bot.stop()
+        # Remove references in any pair
+        for p in list(self.pairs.values()):
+            if p.get("leader_id") == bot_id:
+                p["leader_id"] = ""
+            if p.get("worker_id") == bot_id:
+                p["worker_id"] = ""
         self._save_bots_json()
+        self._save_pairs_json()
+
+    # ==================== FARM PAIR MANAGEMENT (1 LEADER + 1 WORKER) ====================
 
     def _pick_default_schematic(self, requested: str = "") -> str:
         if requested and requested.strip():
             return os.path.basename(requested.strip())
         sdir = get_shared_dir("schematics")
         for fn in sorted(os.listdir(sdir)):
+            if "mcds_64_module_farm" in fn.lower() and fn.lower().endswith(".litematic"):
+                return fn
+        for fn in sorted(os.listdir(sdir)):
             if fn.lower().endswith((".litematic", ".schem", ".schematic")):
                 return fn
         return "McDs_64_Module_Farm_CLEAN_42552_NoDecor.litematic"
 
-    def get_overnight_telemetry(self) -> dict[str, Any]:
-        pat = re.compile(
-            r"\[OVERNIGHT_(HOST|WORKER)\]\s+t=(\d+)\s+layerY=(-?\d+)\s+\(relY=(-?\d+)\)\s+"
-            r"built=(\d+)\s+acts=(\d+)\s+state=(\S+)\s+target=\(([^)]*)\)\s+"
-            r"pos=\(([^)]*)\)\s+hp=([0-9.]+)\s+link=(true|false)"
-        )
-        out: dict[str, Any] = {}
-        for bid, key in (("malikhu", "host"), ("biwi", "worker")):
-            bot = self.bots.get(bid)
-            if not bot:
-                continue
-            log_path = os.path.join(bot.game_dir, "logs", "stdout.log")
-            entry: dict[str, Any] = {
-                "bot_id": bid,
-                "running": bot.running,
-                "mc_running": bool(bot.mc_proc and bot.mc_proc.poll() is None),
-            }
-            if os.path.isfile(log_path):
-                try:
-                    st = os.stat(log_path)
-                    entry["log_age_s"] = max(0, int(time.time() - st.st_mtime))
-                    with open(log_path, "rb") as f:
-                        f.seek(max(0, st.st_size - 65536))
-                        tail = f.read().decode("utf-8", errors="replace")
-                    matches = list(pat.finditer(tail))
-                    if matches:
-                        m = matches[-1]
-                        entry.update({
-                            "ticks": int(m.group(2)),
-                            "layerY": int(m.group(3)),
-                            "relY": int(m.group(4)),
-                            "built": int(m.group(5)),
-                            "acts": int(m.group(6)),
-                            "state": m.group(7),
-                            "target": m.group(8),
-                            "pos": m.group(9),
-                            "hp": float(m.group(10)),
-                            "link": m.group(11) == "true",
-                        })
-                except Exception:
-                    pass
-            out[key] = entry
+    def list_pairs(self) -> list[dict[str, Any]]:
+        out = []
+        for p in sorted(self.pairs.values(), key=lambda x: x.get("created_at", 0)):
+            out.append(self.build_pair_summary(p["id"]))
         return out
 
-    async def start_overnight_2bot(self, schematic: str = "", build_layers: int = 30, bot_xmx: str = "4G") -> dict[str, Any]:
-        schem = self._pick_default_schematic(schematic)
-        # 1. Stop any running online bots first to free RAM
-        for b in list(self.bots.values()):
-            if b.running:
-                await b.stop()
-        # 2. Start embedded local 1.21.11 LAN superflat world on 127.0.0.1:25599 (PC-class 4G heap, RD 12, forceloaded farm)
-        srv = await self.lan_server.start(["MalikHu", "biwi"], xmx="4G")
-        # 3. Create or update MalikHu (Leader) and biwi (Worker) pointing at 127.0.0.1:25599
-        specs = [
-            ("malikhu", "MalikHu", "leader"),
-            ("biwi", "biwi", "worker"),
-        ]
-        launched = []
-        for bid, uname, role in specs:
-            cfg = {
-                "username": uname,
-                "uuid": offline_player_uuid(uname),
-                "access_token": "0",
-                "max_fps": 60,
-                "render_distance": 6,
-                "resolution": "640x360",
-                "server_host": "127.0.0.1",
-                "server_port": self.lan_server.port,
-                "auto_connect": True,
-                "proxy_enabled": False,
-                "proxy_host": "",
-                "proxy_port": 1080,
-                "proxy_user": "",
-                "proxy_pass": "",
-                "jvm_xmx": bot_xmx,
-                "role": role,
-                "auto_start": False,
-                "overnight_enabled": True,
-                "overnight_schematic": schem,
-                "overnight_paste": 0,
-                "overnight_build": int(build_layers or 30),
-            }
-            if bid in self.bots:
-                bot = self.bots[bid]
-                bot.cfg.update(cfg)
-                bot.ensure_game_dir()
-            else:
-                bot = BotRuntime(bid, self._next_free_slot(), cfg)
-                bot.ensure_game_dir()
-                self.bots[bid] = bot
-            launched.append(bot)
-        self._save_bots_json()
-        # Start Leader first, then Worker 3s later so Leader initializes the local world cleanly
-        await launched[0].start()
-        await asyncio.sleep(3.0)
-        await launched[1].start()
+    def build_pair_summary(self, pair_id: str) -> dict[str, Any]:
+        p = self.pairs[pair_id]
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        l_sum = l_bot.public_summary(self.watchdog) if l_bot else None
+        w_sum = w_bot.public_summary(self.watchdog) if w_bot else None
+
+        # Aggregate watchdog & progress cleanly from Leader (authoritative) + Worker
+        l_wd = (l_sum or {}).get("watchdog") or {"code": "IDLE", "label": "IDLE", "severity": "neutral", "alert": False, "reason": ""}
+        w_wd = (w_sum or {}).get("watchdog") or {"code": "IDLE", "label": "IDLE", "severity": "neutral", "alert": False, "reason": ""}
+        pair_wd = l_wd if (l_wd.get("alert") or not w_wd.get("alert")) else w_wd
+
+        l_st = (l_sum or {}).get("engine_status") or {}
+        built = int(l_st.get("built") or 0)
+        total = int(l_st.get("total") or 0)
+        pct = round((built * 100.0 / total), 1) if total > 0 else 0.0
+        rel_y = int(l_st.get("relY") or 0)
+
+        active = bool(
+            (l_st.get("group_state") not in (None, "", "IDLE", "COMPLETE", "AREA_TOO_SMALL", "ERROR"))
+            or l_st.get("enabled")
+        )
         return {
-            "ok": True,
-            "server": srv,
-            "schematic": schem,
-            "build_layers": int(build_layers or 30),
-            "bots": [b.public_summary() for b in launched],
+            "id": p["id"],
+            "name": p.get("name") or p["id"],
+            "leader_id": p.get("leader_id") or "",
+            "worker_id": p.get("worker_id") or "",
+            "multibot_port": int(p.get("multibot_port") or BASE_MULTIBOT_PORT),
+            "schematic": p.get("schematic") or self._pick_default_schematic(),
+            "settings": dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {})),
+            "created_at": p.get("created_at", 0),
+            "active": active,
+            "group_state": str(l_st.get("group_state") or "IDLE"),
+            "detail": str(l_st.get("detail") or pair_wd.get("reason") or "Ready"),
+            "area_fit": l_st.get("area_fit"),
+            "procurement": l_st.get("procurement"),
+            "progress": {"built": built, "total": total, "pct": pct, "layer": max(1, min(30, rel_y + 1))},
+            "watchdog": pair_wd,
+            "leader": l_sum,
+            "worker": w_sum,
         }
 
-    async def stop_overnight_2bot(self) -> dict[str, Any]:
-        for bid in ("malikhu", "biwi"):
-            if bid in self.bots:
-                await self.bots[bid].stop()
-        await self.lan_server.stop()
-        return {"ok": True, "lan_running": self.lan_server.is_running()}
+    async def create_pair(self, data: dict[str, Any]) -> dict[str, Any]:
+        name = str(data.get("name") or "").strip() or f"Farm Group {len(self.pairs) + 1}"
+        base_id = _sanitize_id(data.get("id") or name)
+        pid = base_id
+        n = 2
+        while pid in self.pairs:
+            pid = f"{base_id}-{n}"
+            n += 1
+
+        port = self._next_free_multibot_port()
+        leader_id = str(data.get("leader_id") or "").strip()
+        worker_id = str(data.get("worker_id") or "").strip()
+
+        # Optional 1-step inline creation of Leader + Worker accounts
+        if not leader_id and isinstance(data.get("leader"), dict):
+            l_cfg = dict(data["leader"])
+            l_cfg.update(role="leader", pair_id=pid, multibot_port=port, render_mode="headless")
+            if data.get("server_host") and not l_cfg.get("server_host"):
+                l_cfg["server_host"] = data["server_host"]
+            if data.get("server_port") and not l_cfg.get("server_port"):
+                l_cfg["server_port"] = data["server_port"]
+            l_bot = await self.create_bot(l_cfg)
+            leader_id = l_bot.bot_id
+
+        if not worker_id and isinstance(data.get("worker"), dict):
+            w_cfg = dict(data["worker"])
+            w_cfg.update(role="worker", pair_id=pid, multibot_port=port, render_mode="headless")
+            if data.get("server_host") and not w_cfg.get("server_host"):
+                w_cfg["server_host"] = data["server_host"]
+            if data.get("server_port") and not w_cfg.get("server_port"):
+                w_cfg["server_port"] = data["server_port"]
+            w_bot = await self.create_bot(w_cfg)
+            worker_id = w_bot.bot_id
+
+        if not leader_id or leader_id not in self.bots:
+            raise ValueError("Valid Leader bot is required for a Farm Group.")
+        if not worker_id or worker_id not in self.bots:
+            raise ValueError("Valid Worker bot is required for a Farm Group.")
+        if leader_id == worker_id:
+            raise ValueError("Leader and Worker must be two distinct bots.")
+
+        # Pin both bots to the pair's unique MultiBot TCP port!
+        self.update_bot(leader_id, {"role": "leader", "pair_id": pid, "multibot_port": port})
+        self.update_bot(worker_id, {"role": "worker", "pair_id": pid, "multibot_port": port})
+
+        settings = dict(DEFAULT_PAIR_SETTINGS)
+        if isinstance(data.get("settings"), dict):
+            for k, v in data["settings"].items():
+                if k in DEFAULT_PAIR_SETTINGS:
+                    settings[k] = v
+
+        self.pairs[pid] = {
+            "id": pid,
+            "name": name,
+            "leader_id": leader_id,
+            "worker_id": worker_id,
+            "multibot_port": port,
+            "schematic": self._pick_default_schematic(str(data.get("schematic") or "")),
+            "settings": settings,
+            "created_at": int(time.time()),
+        }
+        self._save_pairs_json()
+        return self.build_pair_summary(pid)
+
+    def update_pair(self, pair_id: str, data: dict[str, Any]) -> dict[str, Any]:
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        if data.get("name"):
+            p["name"] = str(data["name"]).strip()[:48]
+        if data.get("schematic"):
+            p["schematic"] = self._pick_default_schematic(str(data["schematic"]))
+        if isinstance(data.get("settings"), dict):
+            cur = dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {}))
+            for k, v in data["settings"].items():
+                if k in DEFAULT_PAIR_SETTINGS:
+                    cur[k] = v
+            p["settings"] = cur
+            # Push settings live via panel_cmd.json to both bots!
+            for bid in (p.get("leader_id"), p.get("worker_id")):
+                if bid and bid in self.bots:
+                    self.bots[bid].write_panel_cmd({"action": "apply_settings", "settings": cur})
+        self._save_pairs_json()
+        return self.build_pair_summary(pair_id)
+
+    async def delete_pair(self, pair_id: str, delete_bots: bool = False) -> dict[str, Any]:
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs.pop(pair_id)
+        for bid in (p.get("leader_id"), p.get("worker_id")):
+            if bid and bid in self.bots:
+                try:
+                    self.bots[bid].write_panel_cmd({"action": "stop"})
+                except Exception:
+                    pass
+                if delete_bots:
+                    await self.delete_bot(bid)
+                else:
+                    self.bots[bid].cfg["pair_id"] = ""
+        self._save_bots_json()
+        self._save_pairs_json()
+        return {"ok": True, "deleted": pair_id}
+
+    async def start_pair(self, pair_id: str) -> dict[str, Any]:
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        if not l_bot or not w_bot:
+            raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
+
+        port = int(p.get("multibot_port") or BASE_MULTIBOT_PORT)
+        settings = dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {}))
+        settings["multi_bot_port"] = port
+
+        # Ensure both bots are launched if not already running
+        if not l_bot.running:
+            await l_bot.start()
+        if not w_bot.running:
+            await w_bot.start()
+
+        # Write zero-chat-leak atomic panel_cmd.json directly to both JVMs!
+        l_bot.write_panel_cmd({
+            "action": "start_farm_leader",
+            "schematic": p.get("schematic") or self._pick_default_schematic(),
+            "skip_procurement": bool(settings.get("skip_procurement", False)),
+            "fast_shop": bool(settings.get("fast_shop", False)),
+            "order_max_price": int(settings.get("order_max_price", 50000)),
+            "order_outbid": int(settings.get("order_outbid", 1)),
+            "port": port,
+            "settings": settings,
+        })
+        w_bot.write_panel_cmd({
+            "action": "start_farm_worker",
+            "host": "127.0.0.1",
+            "slot": 2,
+            "port": port,
+            "settings": settings,
+        })
+        return {"ok": True, "action": "start", "pair": self.build_pair_summary(pair_id)}
+
+    async def stop_pair(self, pair_id: str) -> dict[str, Any]:
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        for bid in (p.get("leader_id"), p.get("worker_id")):
+            if bid and bid in self.bots:
+                self.bots[bid].write_panel_cmd({"action": "stop"})
+        return {"ok": True, "action": "stop", "pair": self.build_pair_summary(pair_id)}
 
     async def stop_all(self) -> None:
         for b in list(self.bots.values()):
             await b.stop()
-        await self.lan_server.stop()

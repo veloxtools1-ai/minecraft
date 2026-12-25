@@ -34,12 +34,12 @@ damageTiltStrength:0.0
 highContrast:false
 narratorHotkey:false
 gamma:1.0
-renderDistance:3
-simulationDistance:3
+renderDistance:8
+simulationDistance:8
 entityDistanceScaling:0.5
 guiScale:1
 particles:2
-maxFps:60
+maxFps:40
 inactivityFpsLimit:"minimized"
 graphicsMode:0
 ao:false
@@ -59,8 +59,8 @@ backgroundForChatOnly:true
 hideServerAddress:false
 advancedItemTooltips:false
 pauseOnLostFocus:false
-overrideWidth:640
-overrideHeight:360
+overrideWidth:320
+overrideHeight:240
 chatHeightFocused:1.0
 chatHeightUnfocused:0.44366195797920227
 chatDelay:0.0

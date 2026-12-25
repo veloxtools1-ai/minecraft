@@ -4,9 +4,11 @@ FROM eclipse-temurin:25-jdk-noble
 ENV DEBIAN_FRONTEND=noninteractive \
     LIBGL_ALWAYS_SOFTWARE=1 \
     GALLIUM_DRIVER=llvmpipe \
-    LP_NUM_THREADS=auto \
-    MC_MAX_FPS=60 \
-    STREAM_FPS=30 \
+    LP_NUM_THREADS=1 \
+    MC_MAX_FPS=40 \
+    MC_RENDER_DISTANCE=8 \
+    STREAM_FPS=8 \
+    ENABLE_NOVNC=false \
     ALSOFT_DRIVERS=null \
     MC_DIR=/app/minecraft \
     PANEL_DIR=/app/panel \
@@ -14,7 +16,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     FABRIC_LOADER_VERSION=0.19.5 \
     FABRIC_API_VERSION=0.141.6+1.21.11
 
-# Full genuine X11 desktop + Mesa OpenGL + LWJGL natives + noVNC browser viewer
+# X11 headless display + Mesa OpenGL + LWJGL natives + optional Admin visual debug viewer
 RUN apt-get update && apt-get install -y --no-install-recommends \
     xvfb \
     openbox \
@@ -52,7 +54,7 @@ WORKDIR /app
 COPY scripts/ /app/scripts/
 COPY panel/ /app/panel/
 COPY config/options.txt /app/defaults/options.txt
-RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/bot_manager.py /app/scripts/control_panel.py
+RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/bot_manager.py /app/scripts/control_panel.py /app/scripts/watchdog.py
 
 # Build-time installation of official Minecraft 1.21.11 + Fabric Loader 0.19.5 + Fabric API
 RUN python3 /app/scripts/install_mc_fabric.py \
@@ -61,7 +63,7 @@ RUN python3 /app/scripts/install_mc_fabric.py \
     --loader-version "${FABRIC_LOADER_VERSION}" \
     --fabric-api-version "${FABRIC_API_VERSION}"
 
-# Seed Fabric API + any optional mods/ or schematics/ from build context without failing on code-only pushes
+# Seed Fabric API + bundled mods/schematics without failing on code-only pushes
 RUN --mount=type=bind,source=.,target=/tmp/ctx \
     mkdir -p /app/defaults/mods /app/defaults/schematics && \
     cp -a "${MC_DIR}/mods/." /app/defaults/mods/ 2>/dev/null || true && \
