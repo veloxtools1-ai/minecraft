@@ -40,6 +40,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import bot_manager as bm  # noqa: E402
+import local_test_server as lts  # noqa: E402
 import socks5_tunnel as st  # noqa: E402
 
 PORT = int(os.environ.get("PORT", "10000"))
@@ -48,6 +49,7 @@ BOOT_TIME = time.time()
 SESSION_SECRET = secrets.token_bytes(32)
 
 MANAGER: bm.BotManager | None = None
+SELFTEST: lts.LocalTestServerManager | None = None
 
 CLIENT_ALLOWED_BOT_FIELDS = {
     "username", "access_token", "account_mode",
@@ -55,7 +57,7 @@ CLIENT_ALLOWED_BOT_FIELDS = {
     "server_host", "server_port", "role", "pair_id", "start_now", "restart",
 }
 CLIENT_ALLOWED_PAIR_SETTINGS = {
-    "fast_shop", "skip_procurement", "order_max_price", "order_outbid",
+    "fast_shop", "skip_procurement", "order_max_price", "order_outbid", "max_shop_confirm_price",
     "skip_lava", "skip_lower_basin", "crafter_config", "stop_on_staff",
     "farm_phase", "build_pacing", "placement_delay", "use_stash_home", "top5_bulk_order",
 }
@@ -272,7 +274,86 @@ def delete_managed_file(kind: str, filename: str) -> dict[str, Any]:
     if not os.path.isfile(target):
         raise FileNotFoundError(f"File not found: {safe_name}")
     os.remove(target)
+    if kind == "mods" and MANAGER is not None:
+        MANAGER.sync_mods_to_all_bots()
     return {"ok": True, "kind": kind, "deleted": safe_name}
+
+
+def _short_sha256(path: str) -> str:
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest()[:12]
+    except OSError:
+        return ""
+
+
+def list_global_mods() -> list[dict[str, Any]]:
+    active_dir = bm.get_shared_dir("mods")
+    disabled_dir = bm.get_shared_dir("mods_disabled")
+    items: list[dict[str, Any]] = []
+    for enabled, folder in ((True, active_dir), (False, disabled_dir)):
+        if not os.path.isdir(folder):
+            continue
+        for fn in sorted(os.listdir(folder)):
+            if not fn.lower().endswith(".jar"):
+                continue
+            fp = os.path.join(folder, fn)
+            if not os.path.isfile(fp):
+                continue
+            st_info = os.stat(fp)
+            low = fn.lower()
+            items.append({
+                "name": fn,
+                "enabled": enabled,
+                "protected": low.startswith("fabric-api"),
+                "size_bytes": st_info.st_size,
+                "mtime": int(st_info.st_mtime),
+                "sha256_short": _short_sha256(fp),
+            })
+    items.sort(key=lambda x: (not x["enabled"], x["name"].lower()))
+    return items
+
+
+def toggle_global_mod(filename: str, enable: bool, force: bool = False) -> dict[str, Any]:
+    safe_name = os.path.basename((filename or "").strip())
+    if not safe_name or not safe_name.lower().endswith(".jar"):
+        raise ValueError("Invalid mod filename (.jar required)")
+    if not enable and safe_name.lower().startswith("fabric-api") and not force:
+        raise ValueError("fabric-api is required by Fabric Loader (pass force=true to override)")
+    active_dir = bm.get_shared_dir("mods")
+    disabled_dir = bm.get_shared_dir("mods_disabled")
+    src = os.path.join(disabled_dir if enable else active_dir, safe_name)
+    dst = os.path.join(active_dir if enable else disabled_dir, safe_name)
+    if os.path.isfile(dst) and not os.path.isfile(src):
+        if MANAGER is not None:
+            MANAGER.sync_mods_to_all_bots()
+        return {"ok": True, "name": safe_name, "enabled": enable, "unchanged": True}
+    if not os.path.isfile(src):
+        raise FileNotFoundError(f"Mod not found: {safe_name}")
+    os.replace(src, dst)
+    if MANAGER is not None:
+        MANAGER.sync_mods_to_all_bots()
+    return {"ok": True, "name": safe_name, "enabled": enable}
+
+
+def delete_global_mod(filename: str) -> dict[str, Any]:
+    safe_name = os.path.basename((filename or "").strip())
+    if not safe_name or not safe_name.lower().endswith(".jar"):
+        raise ValueError("Invalid mod filename")
+    removed = False
+    for sub in ("mods", "mods_disabled"):
+        fp = os.path.join(bm.get_shared_dir(sub), safe_name)
+        if os.path.isfile(fp):
+            os.remove(fp)
+            removed = True
+    if not removed:
+        raise FileNotFoundError(f"Mod not found: {safe_name}")
+    if MANAGER is not None:
+        MANAGER.sync_mods_to_all_bots()
+    return {"ok": True, "deleted": safe_name}
 
 
 def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 120) -> list[str]:
@@ -301,7 +382,13 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 class AdminFrameGrabber:
-    """On-demand Admin-only visual debug grabber (strictly capped at 8 FPS, auto-terminates at 0 viewers)."""
+    """
+    On-demand Admin-only live visual screen grabber:
+      - Automatically activates zero-restart JVM live-peek render lease via panel_cmd.json
+        ONLY while at least 1 Admin viewer is connected (renewed every 8s, 20s JVM TTL).
+      - Strictly capped at 8 FPS.
+      - Instantly kills ffmpeg AND disables JVM 3D rendering the moment 0 viewers remain!
+    """
     def __init__(self, bot: bm.BotRuntime) -> None:
         self.bot = bot
         self.latest_jpeg: bytes = b""
@@ -309,23 +396,54 @@ class AdminFrameGrabber:
         self.event = asyncio.Event()
         self.viewers: set[int] = set()
         self.task: asyncio.Task | None = None
+        self._last_lease_ms = 0.0
+
+    def _set_jvm_live_render(self, enabled: bool, ttl_ms: int = 20000) -> None:
+        try:
+            self.bot.write_panel_cmd({
+                "action": "set_live_render",
+                "enabled": bool(enabled),
+                "ttl_ms": int(ttl_ms) if enabled else 0,
+            })
+            self._last_lease_ms = time.time() * 1000.0 if enabled else 0.0
+        except Exception:
+            pass
 
     def add_viewer(self, vid: int) -> None:
+        was_empty = not self.viewers
         self.viewers.add(vid)
+        if was_empty:
+            self._set_jvm_live_render(True, 20000)
         if not self.task or self.task.done():
             self.task = asyncio.create_task(self._loop())
 
     def remove_viewer(self, vid: int) -> None:
         self.viewers.discard(vid)
+        if not self.viewers:
+            self._set_jvm_live_render(False, 0)
+
+    def force_stop_all(self) -> None:
+        self.viewers.clear()
+        self._set_jvm_live_render(False, 0)
+        if self.task and not self.task.done():
+            self.task.cancel()
 
     async def _loop(self) -> None:
         import shutil
         if not shutil.which("ffmpeg"):
+            # Even without ffmpeg (e.g. Windows dev), keep lease off once no viewers remain
+            while self.viewers:
+                if (time.time() * 1000.0 - self._last_lease_ms) >= 8000.0:
+                    self._set_jvm_live_render(True, 20000)
+                await asyncio.sleep(0.5)
+            self._set_jvm_live_render(False, 0)
             return
         w, h = bm.parse_resolution(self.bot.cfg.get("resolution"), self.bot.render_mode)
         while self.viewers:
             proc = None
             try:
+                if (time.time() * 1000.0 - self._last_lease_ms) >= 8000.0:
+                    self._set_jvm_live_render(True, 20000)
                 proc = await asyncio.create_subprocess_exec(
                     "ffmpeg", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay",
                     "-f", "x11grab", "-draw_mouse", "1",
@@ -338,7 +456,12 @@ class AdminFrameGrabber:
                 assert proc.stdout is not None
                 buf = bytearray()
                 while self.viewers:
-                    chunk = await proc.stdout.read(65536)
+                    if (time.time() * 1000.0 - self._last_lease_ms) >= 8000.0:
+                        self._set_jvm_live_render(True, 20000)
+                    try:
+                        chunk = await asyncio.wait_for(proc.stdout.read(65536), timeout=2.0)
+                    except asyncio.TimeoutError:
+                        continue
                     if not chunk:
                         break
                     buf.extend(chunk)
@@ -370,6 +493,7 @@ class AdminFrameGrabber:
                             pass
             if self.viewers:
                 await asyncio.sleep(0.3)
+        self._set_jvm_live_render(False, 0)
 
 
 ADMIN_GRABBERS: dict[str, AdminFrameGrabber] = {}
@@ -574,8 +698,8 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 await send_json(writer, {"ok": False, "error": "Invalid access key"}, status=401)
             return
 
-        # 3. Main Dashboard HTML
-        if path in ("/", "/index.html") and method == "GET":
+        # 3. Main Dashboard HTML (also served on /admin so admin never needs a browser hotkey!)
+        if path in ("/", "/index.html", "/admin", "/admin/") and method == "GET":
             idx = os.path.join(PANEL_DIR, "index.html")
             if os.path.isfile(idx):
                 await send_http_response(writer, 200, "OK", open(idx, "rb").read(), "text/html; charset=utf-8")
@@ -603,15 +727,17 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             return
 
         # 6. Admin-only streaming upload & visual debug stream
-        if path == "/api/files/upload" and method == "POST":
+        if path in ("/api/files/upload", "/api/admin/mods/upload") and method == "POST":
             if content_len <= 0 or content_len > 150 * 1024 * 1024:
                 await send_json(writer, {"ok": False, "error": "File size must be between 1 byte and 150 MB"}, status=413)
                 return
             try:
-                kind = (query.get("kind") or [""])[0]
+                kind = "mods" if path == "/api/admin/mods/upload" else (query.get("kind") or [""])[0]
                 fname = (query.get("name") or [""])[0]
                 safe_name, dest_path = validate_upload_target(kind, fname)
                 written = await stream_upload_to_disk(reader, content_len, dest_path)
+                if kind == "mods" and MANAGER is not None:
+                    MANAGER.sync_mods_to_all_bots()
                 await send_json(writer, {"ok": True, "kind": kind, "name": safe_name, "size_bytes": written})
             except Exception as exc:
                 await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
@@ -674,6 +800,120 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
         if path == "/api/admin/revoke-client" and method == "POST":
             updated = save_access_cfg({"_revoke_client": True})
             await send_json(writer, {"ok": True, "client_session_version": updated["client_session_version"]})
+            return
+
+        # ==================== ADMIN 1-CLICK RENDER & PC SELF-TEST ====================
+
+        if path == "/api/admin/selftest/status" and method == "GET":
+            assert SELFTEST is not None
+            await send_json(writer, {"ok": True, **SELFTEST.get_status(MANAGER)})
+            return
+
+        if path == "/api/admin/selftest/start" and method == "POST":
+            assert SELFTEST is not None
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                mode = str(data.get("mode") or "full_donut_survival").strip()
+                tick_rate = int(data.get("tick_rate") or 20)
+                include_grimac = bool(data.get("include_grimac", True))
+                carve_cavity = bool(data.get("carve_cavity", True))
+                fast_shop = bool(data.get("fast_shop", True))
+                pc_prism_only = bool(data.get("pc_prism_only", False))
+                res = SELFTEST.start_one_click_render_truth_test(
+                    bot_manager=MANAGER,
+                    loop=asyncio.get_running_loop(),
+                    mode=mode,
+                    tick_rate=tick_rate,
+                    include_grimac=include_grimac,
+                    carve_cavity=carve_cavity,
+                    fast_shop=fast_shop,
+                    pc_prism_only=pc_prism_only,
+                )
+                await send_json(writer, res)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/selftest/world-setup" and method == "POST":
+            assert SELFTEST is not None
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                res = SELFTEST.trigger_world_auto_setup(
+                    bot_manager=MANAGER,
+                    target=str(data.get("target") or "auto"),
+                    mode=str(data.get("mode") or "full_donut_survival"),
+                    carve_cavity=bool(data.get("carve_cavity", True)),
+                    tick_rate=int(data.get("tick_rate") or 20),
+                    fast_shop=bool(data.get("fast_shop", True)),
+                    order_max_price=int(data.get("order_max_price") or 50000),
+                    max_shop_confirm_price=int(data.get("max_shop_confirm_price") or 5000000),
+                )
+                await send_json(writer, res, status=200 if res.get("ok") else 400)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/selftest/stop" and method == "POST":
+            assert SELFTEST is not None
+            res = await SELFTEST.stop_and_cleanup(MANAGER)
+            await send_json(writer, res)
+            return
+
+        # ==================== ADMIN LIVE VISUAL SCREEN STOP & GLOBAL MODS MANAGER ====================
+
+        if path.startswith("/api/admin/stream/") and path.endswith("/stop") and method == "POST":
+            bid = path[len("/api/admin/stream/"):-len("/stop")].strip("/")
+            if bid in ADMIN_GRABBERS:
+                ADMIN_GRABBERS[bid].force_stop_all()
+            elif bid in MANAGER.bots:
+                MANAGER.bots[bid].write_panel_cmd({"action": "set_live_render", "enabled": False, "ttl_ms": 0})
+            await send_json(writer, {"ok": True, "bot_id": bid, "live_render": False})
+            return
+
+        if path == "/api/admin/mods" and method == "GET":
+            running_count = sum(1 for b in MANAGER.bots.values() if b.running)
+            await send_json(writer, {
+                "ok": True,
+                "mods": list_global_mods(),
+                "total_bots": len(MANAGER.bots),
+                "running_bots": running_count,
+            })
+            return
+
+        if path == "/api/admin/mods/toggle" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                res = toggle_global_mod(
+                    str(data.get("name") or ""),
+                    bool(data.get("enabled", True)),
+                    force=bool(data.get("force", False)),
+                )
+                await send_json(writer, {**res, "mods": list_global_mods()})
+            except FileNotFoundError as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=404)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/mods/delete" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                res = delete_global_mod(str(data.get("name") or ""))
+                await send_json(writer, {**res, "mods": list_global_mods()})
+            except FileNotFoundError as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=404)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/mods/restart-all" and method == "POST":
+            MANAGER.sync_mods_to_all_bots()
+            restarted: list[str] = []
+            for bid, bot in list(MANAGER.bots.items()):
+                if bot.running:
+                    await bot.restart_mc()
+                    restarted.append(bid)
+            await send_json(writer, {"ok": True, "restarted": restarted, "count": len(restarted)})
             return
 
         if path.startswith("/api/admin/bots/") and path.endswith("/render-mode") and method == "POST":
@@ -941,10 +1181,11 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
 
 async def main() -> None:
-    global MANAGER
+    global MANAGER, SELFTEST
     if not get_admin_email() or not get_admin_password():
         print("[panel] WARNING: ADMIN_EMAIL or ADMIN_PASSWORD not set; admin login disabled until configured.", flush=True)
     MANAGER = bm.BotManager()
+    SELFTEST = lts.LocalTestServerManager(data_dir=bm.get_storage_root(), repo_root=os.path.dirname(SCRIPT_DIR))
     await MANAGER.start_auto_bots()
 
     server = await asyncio.start_server(handle_http_client, "0.0.0.0", PORT)
@@ -960,6 +1201,8 @@ async def main() -> None:
 
     async with server:
         await stop_event.wait()
+    if SELFTEST is not None:
+        await SELFTEST.stop_and_cleanup(MANAGER)
     await MANAGER.stop_all()
 
 

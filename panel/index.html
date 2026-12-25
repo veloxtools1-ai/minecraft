@@ -149,7 +149,7 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
 <!-- ==================== LOGIN VIEW ==================== -->
 <div id="authView" class="auth-wrap">
   <div class="auth-box">
-    <h1>BUILDER Fleet Control</h1>
+    <h1 id="authBrandTitle" style="cursor:default;user-select:none">BUILDER Fleet Control</h1>
     <p id="authSubtitle">Sign in with your access key to manage your Farm Pairs.</p>
 
     <div id="clientLoginForm">
@@ -180,7 +180,7 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
 <!-- ==================== MAIN APP ==================== -->
 <div id="appView" class="hidden">
   <div class="topbar">
-    <div class="brand">
+    <div class="brand" id="topBrandTitle" style="cursor:default;user-select:none">
       <div class="brand-mark">B</div>
       <span>BUILDER</span>
     </div>
@@ -289,21 +289,101 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
       </div>
 
       <div class="subbox">
-        <h4>Admin Bot Runtime &amp; Temporary Visual Debug (8 FPS Cap)</h4>
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Live Self-Test — 1-Click Render Truth &amp; PC Local Server (Paper 1.21.11)</h4>
+          <span id="stStateBadge" class="badge neutral">IDLE</span>
+        </div>
+        <div id="stDetail" class="pair-meta" style="margin-bottom:10px">Auto-downloads Paper 1.21.11 + GrimAC + DonutShop/DonutOrder/DonutHome plugins, boots local server, and runs Leader+Worker in a fresh mined survival room.</div>
+        <div class="grid-2" style="margin-bottom:10px">
+          <div class="field">
+            <label>Test Mode</label>
+            <select id="stMode">
+              <option value="full_donut_survival">Full DonutSMP Survival (Mined Cavity + Corner Stash + /shop Confirm Buy + /order + Build)</option>
+              <option value="instant_stash">Instant Pre-Stocked 8-Double-Chest Benchmark</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Server Tick Rate (TPS)</label>
+            <select id="stTickRate">
+              <option value="20">20 TPS (Authentic Render Truth)</option>
+              <option value="60">60 TPS (3x Accelerated)</option>
+              <option value="120">120 TPS (Fast Local Stress Test)</option>
+            </select>
+          </div>
+        </div>
+        <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap;gap:14px">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+            <input type="checkbox" id="stGrimac" checked /> Include GrimAC Anticheat
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+            <input type="checkbox" id="stCarve" checked /> Carve Fresh 92&times;36&times;96 Mined Survival Cavity
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+            <input type="checkbox" id="stFastShop" checked /> Fast /shop Mode
+          </label>
+        </div>
+        <div class="inline-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <button class="primary sm" onclick="startSelfTest(false)">1-Click Render Truth Test (Download + Plugins + Start)</button>
+          <button class="primary sm" style="background:#0f766e" onclick="triggerWorldAutoSetup('auto')">1-Click World Auto-Setup (New Location + Clear + Survival + Start)</button>
+          <button class="ghost sm" id="btnPcPrismTest" onclick="startSelfTest(true)">1-Click PC Local Server + PrismLauncher Test</button>
+          <button class="stop-btn sm" onclick="stopSelfTest()">Stop Test &amp; Cleanup</button>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:10px">
+          <div class="kpi"><div class="kpi-lbl">Paper TPS</div><div id="stKpiTps" class="kpi-val">—</div></div>
+          <div class="kpi"><div class="kpi-lbl">Host CPU</div><div id="stKpiCpu" class="kpi-val">—</div></div>
+          <div class="kpi"><div class="kpi-lbl">Host RAM</div><div id="stKpiRam" class="kpi-val">—</div></div>
+          <div class="kpi"><div class="kpi-lbl">Players / Confirm Buys</div><div id="stKpiPlayers" class="kpi-val">—</div></div>
+        </div>
+        <div id="stPluginsLine" class="pair-meta" style="margin-bottom:8px"></div>
+        <pre id="stLogBox" class="logbox" style="max-height:170px">(click a test button above to stream live Paper 1.21.11 &amp; bot truth)</pre>
+      </div>
+
+      <div class="subbox">
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Live Visual Screen (Admin Only · Zero-Restart · Auto-Disables When Not Watching)</h4>
+          <span id="admVisualBadge" class="badge neutral">OFF · 0% RENDER CPU</span>
+        </div>
+        <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap">
+          <select id="admVisualBot" style="max-width:260px"></select>
+          <button class="primary sm" onclick="startLiveVisualSelected()">Watch Live (8 FPS)</button>
+          <button class="stop-btn sm" onclick="closeAdminViewer()">Stop Watching</button>
+          <span class="pair-meta">Automatically turns JVM 3D rendering OFF when closed, switched tab, or hidden.</span>
+        </div>
+        <div id="admVisualBox" class="hidden">
+          <div id="admVisualTitle" class="pair-meta" style="margin-bottom:6px"></div>
+          <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c" />
+        </div>
+      </div>
+
+      <div class="subbox">
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Global Mods Management (Applies to ALL Bots)</h4>
+          <div class="inline-row">
+            <button class="ghost sm" onclick="loadGlobalMods()">Refresh</button>
+            <button class="primary sm" onclick="restartAllBotsForMods()">Restart Running Bots to Apply</button>
+          </div>
+        </div>
+        <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap">
+          <input id="admGlobalModFile" type="file" accept=".jar" style="max-width:320px" />
+          <button class="primary sm" onclick="uploadGlobalMod()">Upload Mod (.jar) Globally</button>
+          <span id="admGlobalModMsg" class="pair-meta"></span>
+        </div>
+        <table class="tbl">
+          <thead>
+            <tr><th>Mod File (.jar)</th><th>Status</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="admGlobalModsTbody"><tr><td colspan="5" style="color:var(--muted)">Loading global mods...</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="subbox">
+        <h4>Admin Bot Runtime &amp; Live Inspection</h4>
         <table class="tbl">
           <thead>
             <tr><th>Bot</th><th>Role</th><th>Mode</th><th>Port</th><th>RAM</th><th>Watchdog</th><th>Actions</th></tr>
           </thead>
           <tbody id="admBotsTbody"></tbody>
         </table>
-      </div>
-
-      <div id="admVisualBox" class="subbox hidden">
-        <div class="modal-head" style="margin-bottom:8px">
-          <h4 id="admVisualTitle" style="margin:0">Visual Debug Viewer (Admin Only · 8 FPS)</h4>
-          <button class="ghost sm" onclick="closeAdminViewer()">Close Viewer</button>
-        </div>
-        <img id="admVisualImg" style="max-width:640px;width:100%;border-radius:8px;border:1px solid var(--border);background:#000" />
       </div>
 
       <div class="subbox">
@@ -448,6 +528,10 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
           <input id="setOutbid" type="number" min="0" max="10000" />
         </div>
       </div>
+      <div class="field" style="margin-top:8px">
+        <label>/shop Expensive Confirm-Buy Cap ($ — auto-confirms up to this stack cost, cancels above)</label>
+        <input id="setMaxShopConfirm" type="number" min="1000" max="1000000000" />
+      </div>
     </div>
 
     <div class="subbox">
@@ -532,8 +616,28 @@ function toggleAdminLogin(showAdmin) {
   document.getElementById('authErr').textContent = '';
 }
 
+let _brandTapCount = 0;
+let _brandTapTimer = null;
+function _handleBrandSecretTap() {
+  _brandTapCount++;
+  clearTimeout(_brandTapTimer);
+  _brandTapTimer = setTimeout(() => { _brandTapCount = 0; }, 2200);
+  if (_brandTapCount >= 5) {
+    _brandTapCount = 0;
+    if (!currentRole) {
+      const showing = !document.getElementById('adminLoginForm').classList.contains('hidden');
+      toggleAdminLogin(!showing);
+    } else if (currentRole === 'admin') {
+      switchTab('admin');
+    }
+  }
+}
+document.getElementById('authBrandTitle').addEventListener('click', _handleBrandSecretTap);
+document.getElementById('topBrandTitle').addEventListener('click', _handleBrandSecretTap);
+
+// Non-conflicting shortcut Alt+Shift+L (Chrome/Edge hijack Ctrl+Shift+A for Search Tabs)
 window.addEventListener('keydown', e => {
-  if (e.ctrlKey && e.shiftKey && e.code === 'KeyA') {
+  if ((e.altKey && e.shiftKey && e.code === 'KeyL') || (e.ctrlKey && e.altKey && e.code === 'KeyA')) {
     e.preventDefault();
     if (!currentRole) {
       const showing = !document.getElementById('adminLoginForm').classList.contains('hidden');
@@ -543,6 +647,13 @@ window.addEventListener('keydown', e => {
     }
   }
 });
+
+function wantsAdminRoute() {
+  const p = (window.location.pathname || '').toLowerCase();
+  const q = new URLSearchParams(window.location.search || '');
+  const h = (window.location.hash || '').toLowerCase();
+  return p === '/admin' || p === '/admin/' || q.get('admin') === '1' || h === '#admin';
+}
 
 async function doClientLogin() {
   document.getElementById('authErr').textContent = '';
@@ -580,6 +691,7 @@ async function doLogout() {
 }
 
 function switchTab(tab) {
+  if (tab !== 'admin') closeAdminViewer();
   document.getElementById('viewPairs').classList.toggle('hidden', tab !== 'pairs');
   document.getElementById('viewAdmin').classList.toggle('hidden', tab !== 'admin');
   document.getElementById('tabPairs').classList.toggle('active', tab === 'pairs');
@@ -609,6 +721,7 @@ async function initApp() {
     if (!auth.authenticated) {
       document.getElementById('authView').classList.remove('hidden');
       document.getElementById('appView').classList.add('hidden');
+      if (wantsAdminRoute()) toggleAdminLogin(true);
       return;
     }
     currentRole = auth.role;
@@ -618,6 +731,9 @@ async function initApp() {
     pill.textContent = currentRole.toUpperCase();
     pill.classList.toggle('admin', currentRole === 'admin');
     document.getElementById('tabAdmin').classList.toggle('hidden', currentRole !== 'admin');
+    if (currentRole === 'admin' && wantsAdminRoute()) {
+      switchTab('admin');
+    }
     await refreshAll();
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(refreshAll, 3000);
@@ -882,6 +998,7 @@ function openSettingsModal(pairId) {
   document.getElementById('setSkipProc').checked = !!s.skip_procurement;
   document.getElementById('setMaxPrice').value = s.order_max_price ?? 50000;
   document.getElementById('setOutbid').value = s.order_outbid ?? 1;
+  document.getElementById('setMaxShopConfirm').value = s.max_shop_confirm_price ?? 5000000;
   document.getElementById('setPhase').value = s.farm_phase || 'All (L1-30)';
   document.getElementById('setDelay').value = s.placement_delay ?? 20;
   document.getElementById('setCrafter').checked = s.crafter_config !== false;
@@ -905,6 +1022,7 @@ async function savePairSettings() {
           skip_procurement: document.getElementById('setSkipProc').checked,
           order_max_price: parseInt(document.getElementById('setMaxPrice').value || '50000', 10),
           order_outbid: parseInt(document.getElementById('setOutbid').value || '1', 10),
+          max_shop_confirm_price: parseInt(document.getElementById('setMaxShopConfirm').value || '5000000', 10),
           farm_phase: document.getElementById('setPhase').value,
           placement_delay: parseInt(document.getElementById('setDelay').value || '20', 10),
           crafter_config: document.getElementById('setCrafter').checked,
@@ -966,7 +1084,17 @@ function renderVaultFiles(files) {
   document.getElementById('admFilesList').innerHTML = rows.join('') || '<div class="pair-meta">No files uploaded yet.</div>';
 }
 
+let _activeVisualBotId = null;
+
 function renderAdminBots(bots) {
+  const sel = document.getElementById('admVisualBot');
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = bots.map(b =>
+      `<option value="${esc(b.id)}">${esc(b.username)} (${esc(b.role || 'bot')}${b.running ? ' · ONLINE' : ' · stopped'})</option>`
+    ).join('') || '<option value="">(no bots yet)</option>';
+    if (prev && bots.some(b => b.id === prev)) sel.value = prev;
+  }
   document.getElementById('admBotsTbody').innerHTML = bots.map(b => {
     const wd = b.watchdog || { label: 'IDLE', severity: 'neutral' };
     const nextMode = b.render_mode === 'visual' ? 'headless' : 'visual';
@@ -978,11 +1106,141 @@ function renderAdminBots(bots) {
       <td>${b.rss_mb || 0} MB / ${esc(b.jvm_xmx)}</td>
       <td><span class="badge ${esc(wd.severity)}">${esc(wd.label)}</span></td>
       <td class="inline-row">
-        <button class="ghost sm" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">Switch to ${nextMode}</button>
-        ${b.render_mode === 'visual' ? `<button class="primary sm" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">View 8 FPS</button>` : ''}
+        <button class="primary sm" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">Watch Live</button>
+        <button class="ghost sm" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">Mode: ${nextMode}</button>
       </td>
     </tr>`;
   }).join('');
+}
+
+function startLiveVisualSelected() {
+  const sel = document.getElementById('admVisualBot');
+  const bid = sel ? sel.value : '';
+  if (!bid) { showToast('Select a bot first.'); return; }
+  const label = sel.options[sel.selectedIndex]?.text || bid;
+  openAdminViewer(bid, label);
+}
+
+function openAdminViewer(botId, name) {
+  if (_activeVisualBotId && _activeVisualBotId !== botId) {
+    closeAdminViewer();
+  }
+  _activeVisualBotId = botId;
+  const sel = document.getElementById('admVisualBot');
+  if (sel) sel.value = botId;
+  document.getElementById('admVisualTitle').textContent = `Live Visual Screen — ${name} (8 FPS · Auto-Off when hidden/closed)`;
+  document.getElementById('admVisualImg').src = `/api/stream/${encodeURIComponent(botId)}?t=${Date.now()}`;
+  document.getElementById('admVisualBox').classList.remove('hidden');
+  const badge = document.getElementById('admVisualBadge');
+  badge.textContent = 'LIVE · 8 FPS (AUTO-OFF WHEN HIDDEN)';
+  badge.className = 'badge ok';
+}
+
+function closeAdminViewer() {
+  const prevId = _activeVisualBotId;
+  _activeVisualBotId = null;
+  const img = document.getElementById('admVisualImg');
+  if (img) img.src = '';
+  const box = document.getElementById('admVisualBox');
+  if (box) box.classList.add('hidden');
+  const badge = document.getElementById('admVisualBadge');
+  if (badge) {
+    badge.textContent = 'OFF · 0% RENDER CPU';
+    badge.className = 'badge neutral';
+  }
+  if (prevId) {
+    const url = `/api/admin/stream/${encodeURIComponent(prevId)}/stop`;
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon(url, '{}');
+    } else {
+      fetch(url, { method: 'POST', credentials: 'same-origin', body: '{}', keepalive: true }).catch(() => {});
+    }
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && _activeVisualBotId) {
+    closeAdminViewer();
+  }
+});
+window.addEventListener('beforeunload', () => {
+  if (_activeVisualBotId) closeAdminViewer();
+});
+
+async function loadGlobalMods() {
+  if (currentRole !== 'admin') return;
+  try {
+    const data = await api('/api/admin/mods');
+    const mods = data.mods || [];
+    const tbody = document.getElementById('admGlobalModsTbody');
+    if (!mods.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No global mods installed yet. Upload a .jar above.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = mods.map(m => {
+      const mb = m.size_bytes >= 1048576 ? (m.size_bytes / 1048576).toFixed(2) + ' MB' : (m.size_bytes / 1024).toFixed(1) + ' KB';
+      const stBadge = m.enabled
+        ? '<span class="badge ok">ACTIVE GLOBALLY</span>'
+        : '<span class="badge neutral">DISABLED</span>';
+      const toggleBtn = m.enabled
+        ? `<button class="ghost sm" ${m.protected ? 'title="Core Fabric API"' : ''} onclick="toggleGlobalMod('${esc(m.name)}', false, ${m.protected ? 'true' : 'false'})">Disable</button>`
+        : `<button class="primary sm" onclick="toggleGlobalMod('${esc(m.name)}', true, false)">Enable</button>`;
+      return `<tr>
+        <td><strong>${esc(m.name)}</strong>${m.protected ? ' <span class="badge warn">CORE</span>' : ''}</td>
+        <td>${stBadge}</td>
+        <td>${mb}</td>
+        <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${esc(m.sha256_short || '—')}</td>
+        <td class="inline-row">
+          ${toggleBtn}
+          <button class="stop-btn sm" onclick="deleteGlobalMod('${esc(m.name)}')">Delete</button>
+        </td>
+      </tr>`;
+    }).join('');
+  } catch (e) {
+    showToast('Global mods load error: ' + e.message);
+  }
+}
+
+async function uploadGlobalMod() {
+  const inp = document.getElementById('admGlobalModFile');
+  const msg = document.getElementById('admGlobalModMsg');
+  if (!inp.files?.length) { msg.textContent = 'Pick a .jar file first.'; return; }
+  const file = inp.files[0];
+  msg.textContent = `Uploading ${file.name} globally...`;
+  const res = await fetch(`/api/admin/mods/upload?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST', credentials: 'same-origin', body: file,
+  });
+  const data = await res.json();
+  if (data.ok) {
+    msg.textContent = `Uploaded ${data.name} globally! Click Restart Running Bots to load.`;
+    inp.value = '';
+    loadGlobalMods();
+    loadAdminData();
+  } else {
+    msg.textContent = data.error || 'Upload failed';
+  }
+}
+
+async function toggleGlobalMod(name, enabled, isCore) {
+  if (!enabled && isCore && !confirm(`${name} is a core mod (Fabric API). Disable anyway?`)) return;
+  await api('/api/admin/mods/toggle', { method: 'POST', body: JSON.stringify({ name, enabled, force: !!isCore }) });
+  showToast(`${enabled ? 'Enabled' : 'Disabled'} ${name} globally.`);
+  loadGlobalMods();
+}
+
+async function deleteGlobalMod(name) {
+  if (!confirm(`Permanently delete ${name} from ALL bots?`)) return;
+  await api('/api/admin/mods/delete', { method: 'POST', body: JSON.stringify({ name }) });
+  showToast(`Deleted ${name} globally.`);
+  loadGlobalMods();
+  loadAdminData();
+}
+
+async function restartAllBotsForMods() {
+  if (!confirm('Restart all currently running bots to apply global mod changes?')) return;
+  const res = await api('/api/admin/mods/restart-all', { method: 'POST', body: '{}' });
+  showToast(`Restarted ${res.count || 0} running bot(s) with updated global mods.`);
+  loadAdminData();
 }
 
 async function saveAdminAccess() {
@@ -1020,17 +1278,6 @@ async function toggleBotRenderMode(botId, mode) {
   loadAdminData();
 }
 
-function openAdminViewer(botId, name) {
-  document.getElementById('admVisualTitle').textContent = `Visual Debug — ${name} (8 FPS Cap)`;
-  document.getElementById('admVisualImg').src = `/api/stream/${encodeURIComponent(botId)}?t=${Date.now()}`;
-  document.getElementById('admVisualBox').classList.remove('hidden');
-}
-
-function closeAdminViewer() {
-  document.getElementById('admVisualImg').src = '';
-  document.getElementById('admVisualBox').classList.add('hidden');
-}
-
 async function uploadVaultFile() {
   const kind = document.getElementById('admUploadKind').value;
   const inp = document.getElementById('admUploadFile');
@@ -1061,6 +1308,96 @@ async function fetchAdminLogs() {
   box.textContent = (data.lines || []).join('\n') || '(no log lines)';
   box.scrollTop = box.scrollHeight;
 }
+
+let selfTestPoll = null;
+
+async function refreshSelfTestStatus() {
+  if (currentRole !== 'admin') return;
+  try {
+    const st = await api('/api/admin/selftest/status');
+    const badge = document.getElementById('stStateBadge');
+    badge.textContent = st.state || 'IDLE';
+    badge.className = 'badge ' + (st.state === 'RUNNING' ? 'ok' : (st.state === 'ERROR' ? 'danger' : (st.state === 'IDLE' ? 'neutral' : 'warn')));
+    document.getElementById('stDetail').textContent = st.detail || '';
+    const host = st.host_metrics || {};
+    document.getElementById('stKpiTps').textContent = st.tps_1m != null ? st.tps_1m.toFixed(1) : (st.server_running ? '20.0' : '—');
+    document.getElementById('stKpiCpu').textContent = (host.cpu_percent != null ? host.cpu_percent + '%' : '—') + (host.cpu_cores ? ` (${host.cpu_cores}c)` : '');
+    document.getElementById('stKpiRam').textContent = host.ram_used_gb ? `${host.ram_used_gb} / ${host.ram_total_gb} GB` : '—';
+    const bots = st.test_bots || {};
+    const leaderBot = bots['selftest-leader'] || (st.prism && st.prism.leader_status ? st.prism.leader_status : null);
+    const confirms = leaderBot && leaderBot.procurement ? (leaderBot.procurement.confirm_buys_handled || 0) : 0;
+    const playersCount = (st.joined_players || []).length;
+    document.getElementById('stKpiPlayers').textContent = `${playersCount} online · ${confirms} confirms`;
+    const pluginsTxt = (st.plugins || []).length ? `Plugins: ${st.plugins.join(', ')}` : 'Plugins will auto-install on first click';
+    const prismTxt = st.prism && st.prism.available ? ' · PrismLauncher detected (1.21.11 + Hamud)' : '';
+    document.getElementById('stPluginsLine').textContent = `${pluginsTxt} · Port ${st.server_port}${prismTxt}`;
+    const logBox = document.getElementById('stLogBox');
+    if (st.logs && st.logs.length) {
+      logBox.textContent = st.logs.join('\n');
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+  } catch (e) {}
+}
+
+async function startSelfTest(pcPrismOnly) {
+  try {
+    const res = await api('/api/admin/selftest/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        mode: document.getElementById('stMode').value,
+        tick_rate: parseInt(document.getElementById('stTickRate').value || '20', 10),
+        include_grimac: document.getElementById('stGrimac').checked,
+        carve_cavity: document.getElementById('stCarve').checked,
+        fast_shop: document.getElementById('stFastShop').checked,
+        pc_prism_only: !!pcPrismOnly,
+      }),
+    });
+    showToast(pcPrismOnly ? 'PC Local Server + PrismLauncher test started!' : 'Render Truth 1-Click Test started!');
+    refreshSelfTestStatus();
+    if (!selfTestPoll) selfTestPoll = setInterval(refreshSelfTestStatus, 3000);
+  } catch (e) {
+    showToast('Self-Test error: ' + e.message);
+  }
+}
+
+async function triggerWorldAutoSetup(target) {
+  try {
+    const res = await api('/api/admin/selftest/world-setup', {
+      method: 'POST',
+      body: JSON.stringify({
+        target: target || 'auto',
+        mode: document.getElementById('stMode').value,
+        carve_cavity: document.getElementById('stCarve').checked,
+        tick_rate: parseInt(document.getElementById('stTickRate').value || '20', 10),
+        fast_shop: document.getElementById('stFastShop').checked,
+      }),
+    });
+    showToast(res.message || '1-Click World Auto-Setup triggered!');
+    refreshSelfTestStatus();
+  } catch (e) {
+    showToast('World setup error: ' + e.message);
+  }
+}
+
+async function stopSelfTest() {
+  try {
+    await api('/api/admin/selftest/stop', { method: 'POST', body: '{}' });
+    showToast('Local test server & test bots stopped.');
+    refreshSelfTestStatus();
+  } catch (e) {
+    showToast('Stop error: ' + e.message);
+  }
+}
+
+const _origLoadAdminData = loadAdminData;
+loadAdminData = async function() {
+  await _origLoadAdminData();
+  await loadGlobalMods();
+  await refreshSelfTestStatus();
+  if (!selfTestPoll) selfTestPoll = setInterval(() => {
+    if (!document.getElementById('viewAdmin').classList.contains('hidden')) refreshSelfTestStatus();
+  }, 3000);
+};
 
 initApp();
 </script>

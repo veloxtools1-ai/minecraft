@@ -54,7 +54,7 @@ WORKDIR /app
 COPY scripts/ /app/scripts/
 COPY panel/ /app/panel/
 COPY config/options.txt /app/defaults/options.txt
-RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/bot_manager.py /app/scripts/control_panel.py /app/scripts/watchdog.py
+RUN chmod +x /app/scripts/start_bot.sh /app/scripts/install_mc_fabric.py /app/scripts/socks5_tunnel.py /app/scripts/bot_manager.py /app/scripts/control_panel.py /app/scripts/watchdog.py /app/scripts/local_test_server.py
 
 # Build-time installation of official Minecraft 1.21.11 + Fabric Loader 0.19.5 + Fabric API
 RUN python3 /app/scripts/install_mc_fabric.py \
@@ -63,12 +63,13 @@ RUN python3 /app/scripts/install_mc_fabric.py \
     --loader-version "${FABRIC_LOADER_VERSION}" \
     --fabric-api-version "${FABRIC_API_VERSION}"
 
-# Seed Fabric API + bundled mods/schematics without failing on code-only pushes
+# Seed Fabric API + bundled mods/schematics/test-plugins without failing on code-only pushes
 RUN --mount=type=bind,source=.,target=/tmp/ctx \
-    mkdir -p /app/defaults/mods /app/defaults/schematics && \
+    mkdir -p /app/defaults/mods /app/defaults/schematics /app/defaults/test-plugins && \
     cp -a "${MC_DIR}/mods/." /app/defaults/mods/ 2>/dev/null || true && \
     if [ -d /tmp/ctx/mods ]; then cp -rn /tmp/ctx/mods/. /app/defaults/mods/ 2>/dev/null || true; fi && \
-    if [ -d /tmp/ctx/schematics ]; then cp -rn /tmp/ctx/schematics/. /app/defaults/schematics/ 2>/dev/null || true; fi
+    if [ -d /tmp/ctx/schematics ]; then cp -rn /tmp/ctx/schematics/. /app/defaults/schematics/ 2>/dev/null || true; fi && \
+    if [ -d /tmp/ctx/test-plugins ]; then cp -a /tmp/ctx/test-plugins/. /app/defaults/test-plugins/ 2>/dev/null || true; fi
 
 EXPOSE 10000
 

@@ -49,6 +49,7 @@ DEFAULT_PAIR_SETTINGS: dict[str, Any] = {
     "skip_procurement": False,
     "order_max_price": 50000,
     "order_outbid": 1,
+    "max_shop_confirm_price": 5000000,
     "skip_lava": False,
     "skip_lower_basin": True,
     "crafter_config": True,
@@ -190,7 +191,7 @@ def _sanitize_id(raw: str) -> str:
 
 def parse_resolution(raw: str | None, render_mode: str = "headless") -> tuple[int, int]:
     if render_mode == "headless":
-        return 320, 240
+        return 640, 360
     s = str(raw or "640x360").lower().strip()
     m = re.match(r"^(\d{3,4})x(\d{3,4})$", s)
     if m:
@@ -1242,6 +1243,7 @@ class BotManager:
             "fast_shop": bool(settings.get("fast_shop", False)),
             "order_max_price": int(settings.get("order_max_price", 50000)),
             "order_outbid": int(settings.get("order_outbid", 1)),
+            "max_shop_confirm_price": int(settings.get("max_shop_confirm_price", 5000000)),
             "port": port,
             "settings": settings,
         })
@@ -1266,3 +1268,34 @@ class BotManager:
     async def stop_all(self) -> None:
         for b in list(self.bots.values()):
             await b.stop()
+
+    def sync_mods_to_all_bots(self) -> int:
+        """Mirrors global shared/mods to any non-symlink bot mods/ dirs (Windows fallback)."""
+        src_dir = get_shared_dir("mods")
+        active_jars = {
+            fn for fn in os.listdir(src_dir)
+            if fn.lower().endswith(".jar") and os.path.isfile(os.path.join(src_dir, fn))
+        }
+        synced = 0
+        for b in self.bots.values():
+            dst_dir = os.path.join(b.game_dir, "mods")
+            if os.path.islink(dst_dir):
+                synced += 1
+                continue
+            os.makedirs(dst_dir, exist_ok=True)
+            for fn in list(os.listdir(dst_dir)):
+                if fn.lower().endswith(".jar") and fn not in active_jars:
+                    try:
+                        os.remove(os.path.join(dst_dir, fn))
+                    except OSError:
+                        pass
+            for fn in active_jars:
+                s = os.path.join(src_dir, fn)
+                d = os.path.join(dst_dir, fn)
+                if (not os.path.isfile(d)) or os.path.getsize(s) != os.path.getsize(d):
+                    try:
+                        shutil.copy2(s, d)
+                    except OSError:
+                        pass
+            synced += 1
+        return synced
