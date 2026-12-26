@@ -41,6 +41,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import bot_manager as bm  # noqa: E402
+import donut_live_probe as dlp  # noqa: E402
 import local_test_server as lts  # noqa: E402
 import socks5_tunnel as st  # noqa: E402
 import system_telemetry as tel  # noqa: E402
@@ -52,6 +53,7 @@ SESSION_SECRET = secrets.token_bytes(32)
 
 MANAGER: bm.BotManager | None = None
 SELFTEST: lts.LocalTestServerManager | None = None
+DONUT_PROBE: dlp.DonutLiveProbeManager | None = None
 TELEMETRY: tel.RenderTelemetrySampler | None = None
 
 CLIENT_ALLOWED_BOT_FIELDS = {
@@ -971,6 +973,69 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, {"ok": True, "client_session_version": updated["client_session_version"]})
             return
 
+        # ==================== ADMIN REAL DONUTSMP LIVE PROBE TEST ====================
+
+        if path == "/api/admin/donut-probe/status" and method == "GET":
+            assert DONUT_PROBE is not None
+            await send_json(writer, {"ok": True, **DONUT_PROBE.get_status(MANAGER)})
+            return
+
+        if path == "/api/admin/donut-probe/start" and method == "POST":
+            assert DONUT_PROBE is not None
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                srv_raw = str(data.get("server") or data.get("server_host") or "donutsmp.net").strip()
+                srv_host = srv_raw
+                srv_port = int(data.get("server_port") or 25565)
+                if ":" in srv_raw and not data.get("server_host"):
+                    hp = srv_raw.rsplit(":", 1)
+                    srv_host = hp[0].strip() or "donutsmp.net"
+                    if hp[1].strip().isdigit():
+                        srv_port = int(hp[1].strip())
+                res = await DONUT_PROBE.start_probe(
+                    MANAGER,
+                    access_token=str(data.get("access_token") or data.get("ssid") or ""),
+                    proxy_string=str(data.get("proxy_string") or data.get("proxy") or ""),
+                    server_host=srv_host,
+                    server_port=srv_port,
+                    order_item=str(data.get("order_item") or "cobblestone"),
+                    order_qty=int(data.get("order_qty") or 10),
+                    order_outbid=int(data.get("order_outbid") or 1),
+                    max_order_price=int(data.get("max_order_price") or 50000),
+                    shop_items=str(data.get("shop_items") or "chest:16,redstone:64"),
+                    fast_shop=bool(data.get("fast_shop", False)),
+                    auto_disconnect=bool(data.get("auto_disconnect", True)),
+                )
+                await send_json(writer, res)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/donut-probe/stop" and method == "POST":
+            assert DONUT_PROBE is not None
+            try:
+                data = json.loads(body.decode("utf-8") or "{}") if body else {}
+                res = await DONUT_PROBE.stop_probe(MANAGER, delete_bot=bool(data.get("delete_bot", False)))
+                await send_json(writer, res)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/donut-probe/download-log" and method == "GET":
+            assert DONUT_PROBE is not None
+            txt = DONUT_PROBE.get_full_log_text(MANAGER).encode("utf-8", errors="replace")
+            writer.write(
+                b"HTTP/1.1 200 OK\r\n"
+                b"Content-Type: text/plain; charset=utf-8\r\n"
+                b"Content-Disposition: attachment; filename=\"donut-live-probe.log\"\r\n"
+                b"Cache-Control: no-store\r\n"
+                + f"Content-Length: {len(txt)}\r\nConnection: close\r\n\r\n".encode("ascii")
+                + txt
+            )
+            await writer.drain()
+            writer.close()
+            return
+
         # ==================== ADMIN 1-CLICK RENDER & PC SELF-TEST ====================
 
         if path == "/api/admin/selftest/status" and method == "GET":
@@ -1316,10 +1381,11 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
                 if not is_admin:
-                    # Enforce instance quota & strip unsafe fields
+                    # Enforce instance quota & strip unsafe fields (exclude Admin live probe bot!)
+                    client_bot_count = sum(1 for b in MANAGER.bots.values() if b.bot_id != dlp.PROBE_BOT_ID)
                     new_bots_needed = (0 if data.get("leader_id") else 1) + (0 if data.get("worker_id") else 1)
-                    if len(MANAGER.bots) + new_bots_needed > access_cfg["client_max_instances"]:
-                        await send_json(writer, {"ok": False, "error": f"Instance quota reached ({len(MANAGER.bots)}/{access_cfg['client_max_instances']})."}, status=403)
+                    if client_bot_count + new_bots_needed > access_cfg["client_max_instances"]:
+                        await send_json(writer, {"ok": False, "error": f"Instance quota reached ({client_bot_count}/{access_cfg['client_max_instances']})."}, status=403)
                         return
                     clean: dict[str, Any] = {
                         "name": str(data.get("name") or "").strip()[:48],
@@ -1392,6 +1458,9 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         if path == "/api/bots" and method == "GET":
             blist = MANAGER.list_bots()
+            if not is_admin:
+                blist = [b for b in blist if b.get("id") != dlp.PROBE_BOT_ID]
+            client_bot_count = sum(1 for b in MANAGER.bots.values() if b.bot_id != dlp.PROBE_BOT_ID)
             await send_json(writer, {
                 "ok": True,
                 "uptime_s": int(time.time() - BOOT_TIME),
@@ -1400,14 +1469,15 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 "access": {
                     "role": role,
                     "max_instances": None if is_admin else access_cfg["client_max_instances"],
-                    "current_instances": len(MANAGER.bots),
+                    "current_instances": len(MANAGER.bots) if is_admin else client_bot_count,
                 },
             })
             return
 
         if path == "/api/bots" and method == "POST":
-            if not is_admin and len(MANAGER.bots) >= access_cfg["client_max_instances"]:
-                await send_json(writer, {"ok": False, "error": f"Instance limit reached ({len(MANAGER.bots)}/{access_cfg['client_max_instances']})."}, status=403)
+            client_bot_count = sum(1 for b in MANAGER.bots.values() if b.bot_id != dlp.PROBE_BOT_ID)
+            if not is_admin and client_bot_count >= access_cfg["client_max_instances"]:
+                await send_json(writer, {"ok": False, "error": f"Instance limit reached ({client_bot_count}/{access_cfg['client_max_instances']})."}, status=403)
                 return
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
@@ -1536,11 +1606,12 @@ async def _telemetry_bg_loop(stop_event: asyncio.Event) -> None:
 
 
 async def main() -> None:
-    global MANAGER, SELFTEST, TELEMETRY
+    global MANAGER, SELFTEST, DONUT_PROBE, TELEMETRY
     if not get_admin_email() or not get_admin_password():
         print("[panel] WARNING: ADMIN_EMAIL or ADMIN_PASSWORD not set; admin login disabled until configured.", flush=True)
     MANAGER = bm.BotManager()
     SELFTEST = lts.LocalTestServerManager(data_dir=bm.get_storage_root(), repo_root=os.path.dirname(SCRIPT_DIR))
+    DONUT_PROBE = dlp.DonutLiveProbeManager()
     TELEMETRY = tel.RenderTelemetrySampler()
     TELEMETRY.sample_container()  # Prime cgroup/proc CPU baseline immediately at boot
     await MANAGER.start_auto_bots()
@@ -1559,6 +1630,8 @@ async def main() -> None:
 
     async with server:
         await stop_event.wait()
+    if DONUT_PROBE is not None:
+        await DONUT_PROBE.stop_probe(MANAGER, delete_bot=False)
     if SELFTEST is not None:
         await SELFTEST.stop_and_cleanup(MANAGER)
     await MANAGER.stop_all()

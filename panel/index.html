@@ -307,6 +307,70 @@ tr.row-susp td{opacity:.65}
         </div>
       </div>
 
+      <div class="subbox" style="margin-bottom:16px;border-color:rgba(59,130,246,0.45)">
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Real DonutSMP Live Probe Test (Admin Only · SSID)</h4>
+          <span id="dpStateBadge" class="badge neutral">IDLE</span>
+        </div>
+        <div id="dpDetail" class="pair-meta" style="margin-bottom:10px">Paste a real Minecraft SSID (access token) — auto-joins DonutSMP, disables Mob Spawns &amp; Phantom Spawning (keeps Night Vision ON), tests /order (Most Per Item filter + outbid 10x + logs price ordered), tests /shop Quick Buy + buying, and streams full forensic logs.</div>
+        <div class="grid-2" style="margin-bottom:8px">
+          <div class="field">
+            <label>Minecraft SSID (Access Token — never logged or returned)</label>
+            <input id="dpSsid" type="password" placeholder="Paste MSA access token (IGN &amp; UUID auto-resolved)" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label>SOCKS5 Proxy (Optional — blank = Direct)</label>
+            <input id="dpProxy" type="text" placeholder="host:port:user:pass" autocomplete="off" />
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:8px">
+          <div class="field">
+            <label>Server Host:Port</label>
+            <input id="dpServer" type="text" value="donutsmp.net:25565" />
+          </div>
+          <div class="field">
+            <label>Shop Test Items (item:qty, comma-separated)</label>
+            <input id="dpShopItems" type="text" value="chest:16,redstone:64" />
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:10px">
+          <div class="field">
+            <label>Order Test Item</label>
+            <input id="dpOrderItem" type="text" value="cobblestone" />
+          </div>
+          <div class="grid-2" style="gap:8px">
+            <div class="field">
+              <label>Order Qty (1–64)</label>
+              <input id="dpOrderQty" type="number" min="1" max="64" value="10" />
+            </div>
+            <div class="field">
+              <label>Outbid (+$)</label>
+              <input id="dpOrderOutbid" type="number" min="1" max="10000" value="1" />
+            </div>
+          </div>
+        </div>
+        <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap;gap:14px">
+          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+            <input type="checkbox" id="dpAutoDisconnect" checked /> Auto-disconnect probe bot when test finishes
+          </label>
+          <span class="pair-meta">Probe bot is hidden from Client panel &amp; excluded from Client instance quota.</span>
+        </div>
+        <div class="inline-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
+          <button class="primary sm" onclick="startDonutProbe()">Run Real DonutSMP Live Test</button>
+          <button class="ghost sm" onclick="openAdminViewer('admin-donut-probe','DonutSMP Live Probe')">Watch Probe Live Screen</button>
+          <button class="ghost sm" onclick="downloadDonutProbeLog()">Download Full Log</button>
+          <button class="stop-btn sm" onclick="stopDonutProbe()">Stop Probe</button>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:10px">
+          <div class="kpi"><div class="kpi-lbl">Account &amp; Balance</div><div id="dpKpiAcc" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiBal" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">/settings → Gameplay</div><div id="dpKpiSet" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiSetSub" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">/order (Most Per Item)</div><div id="dpKpiOrd" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiOrdSub" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">/shop (Quick Buy)</div><div id="dpKpiShop" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiShopSub" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">Area Scan (Dry-Run)</div><div id="dpKpiArea" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiAreaSub" class="kpi-sub"></div></div>
+        </div>
+        <pre id="dpLogBox" class="logbox" style="max-height:260px">(paste SSID and click Run Real DonutSMP Live Test to stream every dialog, chat, filter color, order price, and shop delta)</pre>
+      </div>
+
       <div class="subbox">
         <div class="modal-head" style="margin-bottom:8px">
           <h4 style="margin:0">Live Self-Test — 1-Click Render Truth &amp; PC Local Server (Paper 1.21.11)</h4>
@@ -1802,6 +1866,121 @@ async function fetchAdminLogs() {
 }
 
 let selfTestPoll = null;
+let donutProbePoll = null;
+
+function fmtMoney(v) {
+  if (v == null || v < 0) return '—';
+  return '$' + Number(v).toLocaleString();
+}
+
+async function refreshDonutProbeStatus() {
+  if (currentRole !== 'admin') return;
+  try {
+    const st = await api('/api/admin/donut-probe/status');
+    const overall = st.overall || 'IDLE';
+    const badge = document.getElementById('dpStateBadge');
+    if (badge) {
+      badge.textContent = st.active ? `${st.phase || 'RUNNING'}` : overall;
+      badge.className = 'badge ' + (
+        overall === 'PASS' ? 'ok' :
+        (overall === 'FAIL' || overall === 'LOW_BALANCE' ? 'danger' :
+        (overall === 'PARTIAL' ? 'warn' :
+        (st.active || overall === 'RUNNING' ? 'info' : 'neutral')))
+      );
+    }
+    const det = document.getElementById('dpDetail');
+    if (det) det.textContent = st.detail || '';
+    const accEl = document.getElementById('dpKpiAcc');
+    const balEl = document.getElementById('dpKpiBal');
+    if (accEl) accEl.textContent = st.username || (st.bot_running ? 'Joining...' : '—');
+    if (balEl) balEl.textContent = `${fmtMoney(st.start_balance)} → ${fmtMoney(st.end_balance)}` + (st.spent >= 0 ? ` (spent ${fmtMoney(st.spent)})` : '');
+
+    const s = st.settings || {};
+    const setEl = document.getElementById('dpKpiSet');
+    const setSub = document.getElementById('dpKpiSetSub');
+    if (setEl) setEl.textContent = s.ok ? 'PASS' : (s.mob_spawns ? 'CHECK' : '—');
+    if (setSub) setSub.textContent = s.mob_spawns ? `Mob:${s.mob_spawns} · Ph:${s.phantom_spawning} · NV:${s.night_vision}` : (s.detail || '');
+
+    const o = st.order || {};
+    const ordEl = document.getElementById('dpKpiOrd');
+    const ordSub = document.getElementById('dpKpiOrdSub');
+    if (ordEl) {
+      if (o.ok && o.outbid_price > 0) ordEl.textContent = `${o.ordered_qty || o.qty}x @ $${o.outbid_price}`;
+      else if (o.ok && o.skipped_existing) ordEl.textContent = 'EXISTS';
+      else if (o.low_balance) ordEl.textContent = 'LOW BAL';
+      else if (o.item) ordEl.textContent = o.ok ? 'PASS' : (st.active && st.phase === 'ORDER_TEST' ? 'TESTING...' : 'FAIL');
+      else ordEl.textContent = '—';
+    }
+    if (ordSub) {
+      const mMax = o.market_max_price > 0 ? `Top $${Math.ceil(o.market_max_price)}` : 'No market top';
+      const flt = o.filter_clicks != null ? ` · ${o.filter_clicks} filter clk` : '';
+      const tax = o.total_with_tax > 0 ? ` · w/tax $${o.total_with_tax}` : '';
+      ordSub.textContent = o.item ? `${mMax}${flt}${tax}` : '';
+    }
+
+    const sh = st.shop || {};
+    const shEl = document.getElementById('dpKpiShop');
+    const shSub = document.getElementById('dpKpiShopSub');
+    if (shEl) shEl.textContent = sh.ok ? 'PASS' : (sh.low_balance ? 'LOW BAL' : (st.active && st.phase === 'SHOP_TEST' ? 'TESTING...' : (sh.detail && sh.detail !== 'Pending' ? 'FAIL' : '—')));
+    if (shSub) {
+      const d = sh.deltas || {};
+      const parts = Object.keys(d).map(k => `${k}:+${d[k]}`);
+      shSub.textContent = parts.length ? `${parts.join(' · ')} (${sh.confirm_dialogs || 0} confirm)` : (sh.detail || '');
+    }
+
+    const ar = st.area_scan || {};
+    const arEl = document.getElementById('dpKpiArea');
+    const arSub = document.getElementById('dpKpiAreaSub');
+    if (arEl) arEl.textContent = ar.ok ? 'OK' : '—';
+    if (arSub) arSub.textContent = ar.detail || '';
+
+    const box = document.getElementById('dpLogBox');
+    if (box && st.logs && st.logs.length) {
+      box.textContent = st.logs.join('\n');
+      box.scrollTop = box.scrollHeight;
+    }
+  } catch (e) {}
+}
+
+async function startDonutProbe() {
+  const ssid = document.getElementById('dpSsid').value.trim();
+  if (!ssid) { showToast('Paste a Minecraft SSID (access token) first.'); return; }
+  try {
+    const res = await api('/api/admin/donut-probe/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        access_token: ssid,
+        proxy_string: document.getElementById('dpProxy').value.trim(),
+        server: document.getElementById('dpServer').value.trim() || 'donutsmp.net:25565',
+        order_item: document.getElementById('dpOrderItem').value.trim() || 'cobblestone',
+        order_qty: parseInt(document.getElementById('dpOrderQty').value || '10', 10),
+        order_outbid: parseInt(document.getElementById('dpOrderOutbid').value || '1', 10),
+        shop_items: document.getElementById('dpShopItems').value.trim() || 'chest:16,redstone:64',
+        auto_disconnect: document.getElementById('dpAutoDisconnect').checked,
+      }),
+    });
+    document.getElementById('dpSsid').value = '';
+    showToast(`Live Probe started for ${res.username} on ${res.server}!`);
+    refreshDonutProbeStatus();
+    if (!donutProbePoll) donutProbePoll = setInterval(refreshDonutProbeStatus, 2000);
+  } catch (e) {
+    showToast('Live Probe error: ' + e.message);
+  }
+}
+
+async function stopDonutProbe() {
+  try {
+    await api('/api/admin/donut-probe/stop', { method: 'POST', body: '{}' });
+    showToast('DonutSMP Live Probe stopped.');
+    refreshDonutProbeStatus();
+  } catch (e) {
+    showToast('Stop probe error: ' + e.message);
+  }
+}
+
+function downloadDonutProbeLog() {
+  window.open('/api/admin/donut-probe/download-log', '_blank');
+}
 
 async function refreshSelfTestStatus() {
   if (currentRole !== 'admin') return;
@@ -1887,7 +2066,11 @@ loadAdminData = async function() {
   await loadGlobalMods();
   await loadSchematics();
   await loadTelemetry();
+  await refreshDonutProbeStatus();
   await refreshSelfTestStatus();
+  if (!donutProbePoll) donutProbePoll = setInterval(() => {
+    if (!document.getElementById('viewAdmin').classList.contains('hidden')) refreshDonutProbeStatus();
+  }, 2000);
   if (!selfTestPoll) selfTestPoll = setInterval(() => {
     if (!document.getElementById('viewAdmin').classList.contains('hidden')) refreshSelfTestStatus();
   }, 3000);

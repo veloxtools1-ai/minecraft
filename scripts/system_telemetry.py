@@ -434,12 +434,14 @@ def evaluate_instance_lag_risk(
         hint = " (visual mode active)" if render_mode == "visual" else ""
         warn_reasons.append(f"High CPU ({cpu_pct:.0f}% = {cpu_pct/100.0:.2f} vCPU){hint}")
 
-    # 5. Per-instance RAM saturation vs -Xmx
+    # 5. Per-instance RAM saturation vs -Xmx (+ 1024 MB ZGC/Metaspace/Mesa native overhead headroom)
     if xmx_mb > 0 and rss_mb > 0:
-        if ram_pct >= 94.0:
-            critical_reasons.append(f"OOM risk ({rss_mb:.0f}/{xmx_mb:.0f} MB · {ram_pct:.0f}%)")
-        elif ram_pct >= 86.0:
-            warn_reasons.append(f"High heap/RSS ({rss_mb:.0f}/{xmx_mb:.0f} MB · {ram_pct:.0f}%)")
+        eff_rss_budget_mb = xmx_mb + 1024.0
+        eff_rss_pct = round(min(200.0, rss_mb * 100.0 / eff_rss_budget_mb), 1)
+        if eff_rss_pct >= 96.0:
+            critical_reasons.append(f"OOM risk ({rss_mb:.0f}/{eff_rss_budget_mb:.0f} MB RSS budget · {eff_rss_pct:.0f}%)")
+        elif eff_rss_pct >= 88.0:
+            warn_reasons.append(f"High heap/RSS ({rss_mb:.0f}/{eff_rss_budget_mb:.0f} MB RSS budget · {eff_rss_pct:.0f}%)")
 
     # 6. Container-wide CPU/RAM contention impacting this active instance
     if container_cpu_pct >= 90.0 and cpu_pct >= 55.0:

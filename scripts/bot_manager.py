@@ -1436,6 +1436,7 @@ class BotManager:
             "schematic": p.get("schematic") or self._pick_default_schematic(),
             "skip_procurement": bool(settings.get("skip_procurement", False)),
             "fast_shop": bool(settings.get("fast_shop", False)),
+            "expect_worker": True,
             "order_max_price": int(settings.get("order_max_price", 50000)),
             "order_outbid": int(settings.get("order_outbid", 1)),
             "max_shop_confirm_price": int(settings.get("max_shop_confirm_price", 5000000)),

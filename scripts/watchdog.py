@@ -207,6 +207,12 @@ class FleetWatchdog:
         if group_state in ("WAITING_FOR_LEADER",):
             return {"code": "WAITING_FOR_LEADER", "label": "WAITING", "severity": "info", "alert": False, "reason": detail or "Waiting for Leader procurement"}
 
+        if group_state in ("WAITING_FOR_WORKER_PREP",):
+            return {"code": "WAITING_FOR_WORKER_PREP", "label": "WAITING WORKER", "severity": "info", "alert": False, "reason": detail or "Waiting for Worker /order & /sethome 1"}
+
+        if group_state in ("LIVE_PROBE",):
+            return {"code": "LIVE_PROBE", "label": "LIVE PROBE", "severity": "info", "alert": False, "reason": detail or "Running Admin DonutSMP Live Probe"}
+
         if group_state in ("STASH_BUY_CHESTS", "STASH_PLACE_CHESTS", "ORDERING_INITIAL", "BUYING_SHOP", "DEPOSITING_SHOP", "ORDERING", "DEPOSITING_ORDER", "WORKER_SYNC_STASH_HOME", "WORKER_ORDERING"):
             proc = st.get("procurement") or {}
             sig = f"{group_state}|{detail}|{proc.get('shop_done',0)}|{proc.get('order_done',0)}|{pos}"
