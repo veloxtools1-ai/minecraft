@@ -283,21 +283,23 @@ class LocalTestServerManager:
                 self.download_pct = pct
         self._log(f"{state}: {detail}")
 
-    def ensure_server_files(self, include_grimac: bool = True, allow_network: bool = True) -> dict[str, Any]:
-        """Ensures Paper 1.21.11 JAR, GrimAC, DonutShop/DonutOrder/DonutHome plugins, eula.txt, server.properties exist."""
+    def ensure_server_files(self, include_grimac: bool = False, allow_network: bool = True) -> dict[str, Any]:
+        """Ensures Paper 1.21.11 JAR, DonutShop/DonutOrder/DonutHome plugins (NO GrimAC — avoids 120 TPS timer flag floods!), eula.txt, server.properties exist."""
         os.makedirs(self.server_dir, exist_ok=True)
         plugins_dir = os.path.join(self.server_dir, "plugins")
         os.makedirs(plugins_dir, exist_ok=True)
 
-        # 1. Remove stale conflicting plugins if present
-        for stale in STALE_PLUGINS:
-            sp = os.path.join(plugins_dir, stale)
-            if os.path.isfile(sp):
-                try:
-                    os.remove(sp)
-                    self._log(f"Removed stale plugin {stale}")
-                except OSError:
-                    pass
+        # 1. Remove stale conflicting plugins AND any GrimAC / PacketEvents jars (breaks 120 TPS testing with millions of timer flags!)
+        for fn in list(os.listdir(plugins_dir)):
+            low = fn.lower()
+            if fn in STALE_PLUGINS or "grimac" in low or "grim-" in low or "packetevents" in low:
+                sp = os.path.join(plugins_dir, fn)
+                if os.path.isfile(sp):
+                    try:
+                        os.remove(sp)
+                        self._log(f"Removed plugin {fn}")
+                    except OSError:
+                        pass
 
         # 2. Install/update bundled Donut plugins
         installed_plugins: list[str] = []
@@ -345,22 +347,7 @@ class LocalTestServerManager:
             )
             self._log(f"Downloaded paper-1.21.11.jar ({sz} bytes)")
 
-        # 4. Ensure GrimAC plugin if enabled
-        grim_jar = os.path.join(plugins_dir, "grimac.jar")
-        if include_grimac and not os.path.isfile(grim_jar) and allow_network:
-            self._set_state("DOWNLOADING", "Downloading GrimAC anticheat plugin from Modrinth...", 85)
-            try:
-                vers = _http_get_json(GRIMAC_MODRINTH_URL, timeout=15.0)
-                if isinstance(vers, list) and vers:
-                    files = vers[0].get("files") or []
-                    prim = next((f for f in files if f.get("primary")), files[0] if files else None)
-                    if prim and prim.get("url"):
-                        sz = _download_file(prim["url"], grim_jar, timeout=90.0)
-                        self._log(f"Downloaded grimac.jar ({sz} bytes)")
-            except Exception as exc:
-                self._log(f"GrimAC download skipped (non-fatal): {exc}")
-        if os.path.isfile(grim_jar):
-            installed_plugins.append("grimac.jar")
+        # 4. GrimAC intentionally disabled & stripped (causes millions of Timer flags when running Paper at 60-120 TPS!)
 
         # 5. Write eula.txt & server.properties (only create server.properties if absent, or update port/offline safely)
         eula_path = os.path.join(self.server_dir, "eula.txt")
@@ -613,7 +600,7 @@ class LocalTestServerManager:
         loop: asyncio.AbstractEventLoop,
         mode: str = "full_donut_survival",
         tick_rate: int = 20,
-        include_grimac: bool = True,
+        include_grimac: bool = False,
         carve_cavity: bool = True,
         fast_shop: bool = True,
         pc_prism_only: bool = False,

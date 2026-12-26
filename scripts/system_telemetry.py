@@ -340,6 +340,10 @@ def _classify_orphan_kind(cmd: list[str]) -> str | None:
     return None
 
 
+SUSTAINED_LAG_SECONDS = 45.0
+SUSTAINED_RISK_SECONDS = 90.0
+
+
 def evaluate_instance_lag_risk(
     *,
     bot_id: str,
@@ -359,19 +363,15 @@ def evaluate_instance_lag_risk(
     container_throttled_pct: float,
     render_mode: str = "headless",
     unpaired: bool = False,
+    builder_enabled: bool = True,
+    group_state: str = "",
+    in_supply: bool = False,
+    sustained_critical_s: float | None = None,
+    sustained_warn_s: float | None = None,
 ) -> dict[str, Any]:
     """
-    Deterministic per-instance lag & risk classifier.
-    Returns:
-      {
-        "risk": "healthy" | "lagging" | "at_risk" | "suspended" | "offline",
-        "severity": "ok" | "warn" | "danger" | "neutral",
-        "lagging": bool,
-        "at_risk": bool,
-        "ram_pct": float,
-        "reasons": [str, ...],
-        "summary": str,
-      }
+    Deterministic per-instance lag & risk classifier with sustained-duration gating
+    (prevents instant/false-positive AT RISK flags on idle bots, brief GC spikes, or self-test bots!).
     """
     ram_pct = round(min(999.0, (rss_mb * 100.0 / xmx_mb)), 1) if xmx_mb > 0 else 0.0
     if suspended:
@@ -383,6 +383,8 @@ def evaluate_instance_lag_risk(
             "ram_pct": ram_pct,
             "reasons": ["Suspended by Admin (CPU/RAM freed)"],
             "summary": "Suspended by Admin",
+            "raw_critical": False,
+            "raw_warn": False,
         }
     if not running and not mc_running:
         return {
@@ -393,65 +395,87 @@ def evaluate_instance_lag_risk(
             "ram_pct": 0.0,
             "reasons": [],
             "summary": "Offline",
+            "raw_critical": False,
+            "raw_warn": False,
         }
 
     critical_reasons: list[str] = []
     warn_reasons: list[str] = []
+    immediate_critical = False
     wd = watchdog or {}
 
-    # 1. Watchdog critical alert (loop / tick freeze / crash / auth)
-    if wd.get("alert"):
+    # 1. Watchdog critical alert (only genuine fatal/loop alerts — NOT harmless idle or AREA_TOO_SMALL!)
+    wd_code = str(wd.get("code") or "").upper()
+    if wd.get("alert") and wd_code != "AREA_TOO_SMALL":
         critical_reasons.append(f"{wd.get('label', 'ALERT')}: {wd.get('reason', 'Watchdog alert')}")
+        if wd_code in ("AUTH_EXPIRED", "CRASH_LOOP", "LOOP_DETECTED", "TICK_FREEZE"):
+            immediate_critical = True
 
-    # 2. Effective client TPS check (Minecraft tick rate should stay ~20.0 TPS)
-    if effective_tps is not None and uptime_s >= 45:
+    # 2. Effective client TPS check — ONLY when AutoBuilder is actively building!
+    #    Idle/paused/stopped/in-supply bots do NOT advance module_tick, so NEVER flag 0.0 TPS on them!
+    actively_building = bool(builder_enabled) and (str(group_state or "").upper() not in ("IDLE", "COMPLETE", "AREA_TOO_SMALL", "ERROR")) and (not in_supply)
+    if actively_building and effective_tps is not None and uptime_s >= 60:
         if effective_tps < 12.0:
-            critical_reasons.append(f"Severe tick lag ({effective_tps:.1f}/20 TPS — GrimAC/aim desync risk)")
-        elif effective_tps < 16.5:
+            critical_reasons.append(f"Severe tick lag ({effective_tps:.1f}/20 TPS)")
+        elif effective_tps < 16.0:
             warn_reasons.append(f"Tick rate dropping ({effective_tps:.1f}/20 TPS)")
 
-    # 3. JVM Heartbeat staleness (GC pause / frozen main thread)
-    if mc_running and heartbeat_age_s is not None and uptime_s >= 60:
-        if heartbeat_age_s >= 18.0:
+    # 3. JVM Heartbeat staleness (only when genuinely frozen for >= 25s while running)
+    if mc_running and heartbeat_age_s is not None and uptime_s >= 90:
+        if heartbeat_age_s >= 25.0:
             critical_reasons.append(f"JVM heartbeat frozen ({int(heartbeat_age_s)}s stale)")
-        elif heartbeat_age_s >= 8.0:
+        elif heartbeat_age_s >= 12.0:
             warn_reasons.append(f"Slow heartbeat ({int(heartbeat_age_s)}s)")
 
-    # 4. Per-instance CPU saturation (100% = 1 full vCPU core; headless bot should use ~40-80%)
-    if cpu_pct >= 220.0:
+    # 4. Per-instance CPU saturation (100% = 1 full vCPU core; headless bot uses ~40-80%)
+    if cpu_pct >= 240.0:
         critical_reasons.append(f"Runaway CPU ({cpu_pct:.0f}% = {cpu_pct/100.0:.2f} vCPU)")
-    elif cpu_pct >= 135.0:
+    elif cpu_pct >= 160.0:
         hint = " (visual mode active)" if render_mode == "visual" else ""
         warn_reasons.append(f"High CPU ({cpu_pct:.0f}% = {cpu_pct/100.0:.2f} vCPU){hint}")
 
     # 5. Per-instance RAM saturation vs -Xmx
     if xmx_mb > 0 and rss_mb > 0:
-        if ram_pct >= 93.0:
+        if ram_pct >= 94.0:
             critical_reasons.append(f"OOM risk ({rss_mb:.0f}/{xmx_mb:.0f} MB · {ram_pct:.0f}%)")
-        elif ram_pct >= 83.0:
+        elif ram_pct >= 86.0:
             warn_reasons.append(f"High heap/RSS ({rss_mb:.0f}/{xmx_mb:.0f} MB · {ram_pct:.0f}%)")
 
     # 6. Container-wide CPU/RAM contention impacting this active instance
-    if container_cpu_pct >= 88.0 and cpu_pct >= 45.0:
+    if container_cpu_pct >= 90.0 and cpu_pct >= 55.0:
         critical_reasons.append(f"Container CPU saturated ({container_cpu_pct:.0f}%)")
-    elif container_cpu_pct >= 72.0 and cpu_pct >= 50.0:
+    elif container_cpu_pct >= 78.0 and cpu_pct >= 65.0:
         warn_reasons.append(f"Container CPU pressure ({container_cpu_pct:.0f}%)")
 
-    if container_throttled_pct >= 8.0 and cpu_pct >= 40.0:
+    if container_throttled_pct >= 10.0 and cpu_pct >= 50.0:
         critical_reasons.append(f"Render CFS CPU throttling ({container_throttled_pct:.1f}%)")
-    elif container_throttled_pct >= 2.0 and cpu_pct >= 40.0:
+    elif container_throttled_pct >= 3.5 and cpu_pct >= 50.0:
         warn_reasons.append(f"CPU quota throttling ({container_throttled_pct:.1f}%)")
 
-    if container_ram_pct >= 90.0 and rss_mb >= 512.0:
+    if container_ram_pct >= 92.0 and rss_mb >= 512.0:
         critical_reasons.append(f"Container RAM critical ({container_ram_pct:.0f}%)")
-    elif container_ram_pct >= 78.0 and rss_mb >= 512.0:
+    elif container_ram_pct >= 82.0 and rss_mb >= 512.0:
         warn_reasons.append(f"Container RAM high ({container_ram_pct:.0f}%)")
 
-    if unpaired and (running or mc_running):
-        warn_reasons.append("Old/unpaired background instance still consuming resources")
+    raw_critical = bool(critical_reasons)
+    raw_warn = bool(warn_reasons) or raw_critical
+
+    # Sustained-duration gate: only escalate to AT RISK / LAGGING once the condition actually persists!
+    # (When sustained_*_s is None — e.g. pure unit calls — evaluate directly.)
+    crit_ready = raw_critical and (
+        immediate_critical
+        or sustained_critical_s is None
+        or sustained_critical_s >= SUSTAINED_RISK_SECONDS
+    )
+    warn_ready = raw_warn and (
+        immediate_critical
+        or sustained_warn_s is None
+        or sustained_warn_s >= SUSTAINED_LAG_SECONDS
+    )
 
     all_reasons = critical_reasons + warn_reasons
-    if critical_reasons:
+    if crit_ready:
+        dur_txt = f" ({int(sustained_critical_s)}s)" if (sustained_critical_s and not immediate_critical) else ""
         return {
             "risk": "at_risk",
             "severity": "danger",
@@ -459,9 +483,13 @@ def evaluate_instance_lag_risk(
             "at_risk": True,
             "ram_pct": ram_pct,
             "reasons": all_reasons,
-            "summary": " · ".join(critical_reasons[:2]),
+            "summary": " · ".join(critical_reasons[:2]) + dur_txt,
+            "raw_critical": raw_critical,
+            "raw_warn": raw_warn,
         }
-    if warn_reasons:
+    if warn_ready:
+        shown = warn_reasons if warn_reasons else critical_reasons
+        dur_txt = f" ({int(sustained_warn_s)}s)" if sustained_warn_s else ""
         return {
             "risk": "lagging",
             "severity": "warn",
@@ -469,7 +497,9 @@ def evaluate_instance_lag_risk(
             "at_risk": False,
             "ram_pct": ram_pct,
             "reasons": all_reasons,
-            "summary": " · ".join(warn_reasons[:2]),
+            "summary": " · ".join(shown[:2]) + dur_txt,
+            "raw_critical": raw_critical,
+            "raw_warn": raw_warn,
         }
     return {
         "risk": "healthy",
@@ -479,6 +509,8 @@ def evaluate_instance_lag_risk(
         "ram_pct": ram_pct,
         "reasons": [],
         "summary": "Healthy",
+        "raw_critical": raw_critical,
+        "raw_warn": raw_warn,
     }
 
 
@@ -544,12 +576,11 @@ def evaluate_container_lag_warning(
     if level == "ok":
         summary = f"Healthy — CPU {container_cpu_pct:.1f}% ({container_used_vcpus:.2f}/{container_limit_vcpus:.1f} vCPU) · RAM {container_ram_used_gb:.2f}/{container_ram_total_gb:.1f} GB"
     else:
-        head = "CRITICAL LAG / RISK" if level == "critical" else "LAG WARNING"
         parts = list(reasons)
         if flagged_instances:
             names = ", ".join(f"{x['username']} ({x['risk'].replace('_', ' ').upper()})" for x in flagged_instances[:4])
             parts.append(f"Affected: {names}")
-        summary = f"{head}: " + " · ".join(parts)
+        summary = " · ".join(parts)
 
     return {
         "level": level,
@@ -584,6 +615,9 @@ class RenderTelemetrySampler:
         self._pid_cpu_hist: dict[int, tuple[float, float]] = {}
         # Per-bot previous (ts_ms, module_tick) for effective Bot TPS
         self._bot_tick_hist: dict[str, tuple[int, int, float]] = {}
+        # Sustained condition onset timestamps per bot_id so transient spikes NEVER cause false AT RISK!
+        self._crit_since: dict[str, float] = {}
+        self._warn_since: dict[str, float] = {}
         self._last_snapshot: dict[str, Any] | None = None
         self._killable_orphan_pids: set[int] = set()
 
@@ -716,11 +750,18 @@ class RenderTelemetrySampler:
 
     def _compute_effective_tps(self, bot_id: str, status_json: dict[str, Any] | None) -> tuple[float | None, float | None]:
         if not isinstance(status_json, dict):
+            self._bot_tick_hist.pop(bot_id, None)
             return None, None
         ts_ms = int(status_json.get("ts_ms") or 0)
         mtick = status_json.get("module_tick")
         now_ms = int(time.time() * 1000)
         age_s = round(max(0.0, (now_ms - ts_ms) / 1000.0), 1) if ts_ms > 0 else None
+        # Only measure client build TPS when AutoBuilder is actively enabled and building!
+        # When idle/paused/in-menu/stopped, module_tick does NOT advance -> returning None avoids bogus 0.0 TPS alerts!
+        gstate = str(status_json.get("group_state") or "").upper()
+        if not status_json.get("enabled") or gstate in ("IDLE", "AREA_TOO_SMALL", "COMPLETE", "ERROR") or status_json.get("in_supply"):
+            self._bot_tick_hist.pop(bot_id, None)
+            return None, age_s
         if mtick is None or ts_ms <= 0:
             return None, age_s
         try:
@@ -734,7 +775,7 @@ class RenderTelemetrySampler:
             p_ts, p_tick, p_tps = prev
             dt_s = (ts_ms - p_ts) / 1000.0
             dtick = mtick_i - p_tick
-            if dt_s >= 1.5 and dtick >= 0:
+            if dt_s >= 2.0 and dtick >= 0:
                 tps = round(max(0.0, min(20.5, dtick / dt_s)), 1)
                 self._bot_tick_hist[bot_id] = (ts_ms, mtick_i, tps)
             elif dt_s < 0 or dtick < 0:
@@ -832,11 +873,48 @@ class RenderTelemetrySampler:
                 threads = proc_table[jvm_pid]["threads"] if (jvm_pid and jvm_pid in proc_table) else 0
 
                 summary = bot.public_summary(bot_manager.watchdog)
-                eff_tps, hb_age_s = self._compute_effective_tps(bot.bot_id, summary.get("engine_status"))
+                eng_st = summary.get("engine_status") or {}
+                eff_tps, hb_age_s = self._compute_effective_tps(bot.bot_id, eng_st if isinstance(eng_st, dict) else None)
                 xmx_mb = parse_xmx_mb(bot.cfg.get("jvm_xmx"), 4096.0)
                 pair_info = pair_by_bot.get(bot.bot_id)
                 unpaired = pair_info is None
                 suspended = bool(bot.cfg.get("suspended", False))
+
+                # First probe raw instantaneous conditions to update per-bot sustained timers
+                raw_probe = evaluate_instance_lag_risk(
+                    bot_id=bot.bot_id,
+                    username=summary["username"],
+                    running=summary["running"],
+                    mc_running=summary["mc_running"],
+                    suspended=suspended,
+                    cpu_pct=total_cpu_pct,
+                    rss_mb=jvm_rss_mb if jvm_rss_mb > 0 else total_rss_mb,
+                    xmx_mb=xmx_mb,
+                    effective_tps=eff_tps,
+                    heartbeat_age_s=hb_age_s,
+                    uptime_s=summary["uptime_s"],
+                    watchdog=summary.get("watchdog"),
+                    container_cpu_pct=container["cpu"]["pct"],
+                    container_ram_pct=container["ram"]["pct"],
+                    container_throttled_pct=container["cpu"]["throttled_pct"],
+                    render_mode=summary["render_mode"],
+                    unpaired=unpaired,
+                    builder_enabled=bool(eng_st.get("enabled")),
+                    group_state=str(eng_st.get("group_state") or ""),
+                    in_supply=bool(eng_st.get("in_supply")),
+                )
+                if raw_probe.get("raw_critical"):
+                    c_start = self._crit_since.setdefault(bot.bot_id, now)
+                    sust_crit = now - c_start
+                else:
+                    self._crit_since.pop(bot.bot_id, None)
+                    sust_crit = 0.0
+                if raw_probe.get("raw_warn"):
+                    w_start = self._warn_since.setdefault(bot.bot_id, now)
+                    sust_warn = now - w_start
+                else:
+                    self._warn_since.pop(bot.bot_id, None)
+                    sust_warn = 0.0
 
                 risk_eval = evaluate_instance_lag_risk(
                     bot_id=bot.bot_id,
@@ -856,6 +934,11 @@ class RenderTelemetrySampler:
                     container_throttled_pct=container["cpu"]["throttled_pct"],
                     render_mode=summary["render_mode"],
                     unpaired=unpaired,
+                    builder_enabled=bool(eng_st.get("enabled")),
+                    group_state=str(eng_st.get("group_state") or ""),
+                    in_supply=bool(eng_st.get("in_supply")),
+                    sustained_critical_s=sust_crit,
+                    sustained_warn_s=sust_warn,
                 )
 
                 instances.append({

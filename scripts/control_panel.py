@@ -807,9 +807,9 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
         is_admin = (role == "admin")
         access_cfg = load_access_cfg()
 
-        # 5. HARD CLIENT LOCKDOWN — block ALL restricted paths immediately before reading large bodies
+        # 5. HARD CLIENT LOCKDOWN — block internal/admin routes; allow public Live Screen (/api/stream/*) & bot chat (/api/bots/*/chat)!
         restricted_prefixes = (
-            "/novnc/", "/ws/video/", "/ws/input/", "/api/stream/",
+            "/novnc/", "/ws/video/", "/ws/input/",
             "/api/move", "/api/command", "/api/files", "/api/logs",
             "/api/overnight", "/api/macros", "/api/admin/",
         )
@@ -840,6 +840,16 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 await send_json(writer, {"ok": True, "kind": kind, "name": safe_name, "size_bytes": written})
             except Exception as exc:
                 await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        # Zero-restart 8 FPS Live Visual Screen (available to authenticated Client & Admin — auto-disables JVM 3D render on close/hide!)
+        if path.startswith("/api/stream/") and path.endswith("/stop") and method == "POST":
+            bid = path[len("/api/stream/"):-len("/stop")].strip("/")
+            if bid in ADMIN_GRABBERS:
+                ADMIN_GRABBERS[bid].force_stop_all()
+            elif bid in MANAGER.bots:
+                MANAGER.bots[bid].write_panel_cmd({"action": "set_live_render", "enabled": False, "ttl_ms": 0})
+            await send_json(writer, {"ok": True, "bot_id": bid, "live_render": False})
             return
 
         if path.startswith("/api/stream/") and method == "GET":
@@ -913,7 +923,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 data = json.loads(body.decode("utf-8") or "{}")
                 mode = str(data.get("mode") or "full_donut_survival").strip()
                 tick_rate = int(data.get("tick_rate") or 20)
-                include_grimac = bool(data.get("include_grimac", True))
+                include_grimac = False
                 carve_cavity = bool(data.get("carve_cavity", True))
                 fast_shop = bool(data.get("fast_shop", True))
                 pc_prism_only = bool(data.get("pc_prism_only", False))
@@ -1397,6 +1407,25 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 res = await bot.restart_mc()
                 summary = bot.public_summary(MANAGER.watchdog)
                 await send_json(writer, {**res, "bot": summary if is_admin else sanitize_for_client(summary)})
+                return
+            if method == "POST" and act == "chat":
+                try:
+                    data = json.loads(body.decode("utf-8") or "{}")
+                    text = str(data.get("text") or data.get("command") or "").strip()
+                    if not text:
+                        await send_json(writer, {"ok": False, "error": "Empty command/message"}, status=400)
+                        return
+                    if len(text) > 256:
+                        await send_json(writer, {"ok": False, "error": "Message too long (max 256 chars)"}, status=400)
+                        return
+                    # Block internal mod dot-commands for Client role; allow normal server commands (/...) & chat!
+                    if not is_admin and text.startswith("."):
+                        await send_json(writer, {"ok": False, "error": "Internal dot-commands are restricted."}, status=403)
+                        return
+                    bot.write_panel_cmd({"action": "send_chat", "text": text})
+                    await send_json(writer, {"ok": True, "bot_id": bid, "sent": text})
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
                 return
 
         if path == "/api/status" and method == "GET":

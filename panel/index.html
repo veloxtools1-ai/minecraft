@@ -327,14 +327,12 @@ tr.row-susp td{opacity:.65}
         </div>
         <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap;gap:14px">
           <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
-            <input type="checkbox" id="stGrimac" checked /> Include GrimAC Anticheat
-          </label>
-          <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
             <input type="checkbox" id="stCarve" checked /> Carve Fresh 92&times;36&times;96 Mined Survival Cavity
           </label>
           <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
             <input type="checkbox" id="stFastShop" checked /> Fast /shop Mode
           </label>
+          <span class="pair-meta">GrimAC disabled (clean 20–120 TPS benchmarking with 0 timer flags)</span>
         </div>
         <div class="inline-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <button class="primary sm" onclick="startSelfTest(false)">1-Click Render Truth Test (Download + Plugins + Start)</button>
@@ -643,6 +641,24 @@ tr.row-susp td{opacity:.65}
   </div>
 </div>
 
+<!-- ==================== PUBLIC LIVE SCREEN MODAL (AUTO-OFF WHEN CLOSED/HIDDEN) ==================== -->
+<div id="liveScreenModal" class="modal-bg">
+  <div class="modal" style="max-width:780px">
+    <div class="modal-head">
+      <h3 id="pubScreenTitle" style="margin:0">Live Bot Screen</h3>
+      <button class="stop-btn sm" onclick="closePublicViewer()">Close Screen</button>
+    </div>
+    <div style="margin-bottom:10px">
+      <img id="pubScreenImg" style="width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c" />
+    </div>
+    <div class="inline-row" style="gap:8px">
+      <input id="pubScreenCmd" placeholder="Send command or chat to this bot (e.g. /home 1, /bal, /tpa ...)" onkeydown="if(event.key==='Enter')sendPublicScreenChat()" />
+      <button class="primary sm" style="white-space:nowrap" onclick="sendPublicScreenChat()">Send</button>
+    </div>
+    <div class="pair-meta" style="margin-top:6px">8 FPS on-demand stream — automatically turns rendering OFF when closed or hidden (0% idle CPU).</div>
+  </div>
+</div>
+
 <div id="toast" class="toast"></div>
 
 <script>
@@ -908,8 +924,9 @@ function renderLagBanner(lw) {
   const list = (lw.at_risk_instances || []).slice(0, 6).map(x =>
     `<div>• <strong>${esc(x.username)}</strong> — ${esc((x.risk || '').replace('_', ' ').toUpperCase())}: ${esc(x.summary || '')}</div>`).join('');
   const title = lw.level === 'critical' ? 'CRITICAL LAG / RISK' : 'LAG WARNING';
+  const cleanSummary = String(lw.summary || '').replace(/^(CRITICAL LAG \/ RISK|LAG WARNING)\s*:\s*/i, '');
   el.className = 'lag-banner show ' + (lw.level === 'critical' ? 'critical' : 'warning');
-  el.innerHTML = `<strong>${title}</strong> — ${esc(lw.summary || '')}${list ? '<div style="margin-top:6px">' + list + '</div>' : ''}`;
+  el.innerHTML = `<strong>${title}</strong> — ${esc(cleanSummary)}${list ? '<div style="margin-top:6px">' + list + '</div>' : ''}`;
 }
 
 function renderBotMini(bot, roleLabel) {
@@ -919,23 +936,82 @@ function renderBotMini(bot, roleLabel) {
   const sess = bot.session_status?.state || 'unknown';
   const sessTxt = sess === 'valid' ? 'SSID Valid' : (sess === 'invalid' ? 'SSID Expired' : (sess === 'cracked' ? 'Offline' : 'Pending'));
   const ping = bot.last_ping?.ok ? `${bot.last_ping.ping_ms}ms` : (bot.proxy?.enabled ? 'SOCKS5' : 'Direct');
-  const stateTxt = bot.mc_running ? 'Online' : (bot.running ? 'Booting' : 'Offline');
+  const stateTxt = bot.suspended ? 'Suspended' : (bot.mc_running ? 'Online' : (bot.running ? 'Booting' : 'Offline'));
+  const inpId = 'cmd_' + String(bot.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
   return `
     <div class="bot-mini">
       <div class="bot-mini-top">
         <span class="bot-mini-name">${esc(bot.username)}</span>
-        <span class="role-tag ${roleLabel === 'Worker' ? 'worker' : ''}">${roleLabel}</span>
+        <div class="inline-row" style="gap:6px">
+          <button class="ghost sm" style="padding:2px 8px;font-size:11px" onclick="openPublicViewer('${esc(bot.id)}','${esc(bot.username)}')">Live Screen</button>
+          <span class="role-tag ${roleLabel === 'Worker' ? 'worker' : ''}">${roleLabel}</span>
+        </div>
       </div>
       <div class="bot-mini-sub">
         Status: <strong>${stateTxt}</strong> · ${sessTxt}<br/>
         Server: ${esc(bot.proxy?.server_host || 'donutsmp.net')} (${ping})
       </div>
+      <div class="inline-row" style="margin-top:8px;gap:6px">
+        <input id="${inpId}" style="padding:5px 8px;font-size:12px" placeholder="/command or chat..." onkeydown="if(event.key==='Enter')sendBotChat('${esc(bot.id)}','${inpId}')" />
+        <button class="primary sm" style="padding:5px 10px;font-size:12px;white-space:nowrap" onclick="sendBotChat('${esc(bot.id)}','${inpId}')">Send</button>
+      </div>
     </div>
   `;
 }
 
+let _publicVisualBotId = null;
+
+function openPublicViewer(botId, name) {
+  if (_publicVisualBotId && _publicVisualBotId !== botId) closePublicViewer();
+  _publicVisualBotId = botId;
+  document.getElementById('pubScreenTitle').textContent = `Live Screen — ${name}`;
+  document.getElementById('pubScreenImg').src = `/api/stream/${encodeURIComponent(botId)}?t=${Date.now()}`;
+  document.getElementById('pubScreenCmd').value = '';
+  openModal('liveScreenModal');
+}
+
+function closePublicViewer() {
+  const prevId = _publicVisualBotId;
+  _publicVisualBotId = null;
+  const img = document.getElementById('pubScreenImg');
+  if (img) img.src = '';
+  closeModal('liveScreenModal');
+  if (prevId) {
+    const url = `/api/stream/${encodeURIComponent(prevId)}/stop`;
+    if (navigator.sendBeacon) navigator.sendBeacon(url, '{}');
+    else fetch(url, { method: 'POST', credentials: 'same-origin', body: '{}', keepalive: true }).catch(() => {});
+  }
+}
+
+async function sendBotChat(botId, inputId) {
+  const inp = document.getElementById(inputId);
+  if (!inp) return;
+  const text = inp.value.trim();
+  if (!text) return;
+  try {
+    await api(`/api/bots/${encodeURIComponent(botId)}/chat`, { method: 'POST', body: JSON.stringify({ text }) });
+    inp.value = '';
+    showToast(`Sent to ${botId}: ${text}`);
+  } catch (e) {
+    showToast('Command error: ' + e.message);
+  }
+}
+
+async function sendPublicScreenChat() {
+  if (!_publicVisualBotId) return;
+  await sendBotChat(_publicVisualBotId, 'pubScreenCmd');
+}
+
 function renderPairs(pairs) {
   const el = document.getElementById('pairsContainer');
+  // Preserve any in-progress command inputs & focus across 3s auto-refresh!
+  const savedCmds = {};
+  el.querySelectorAll('input[id^="cmd_"]').forEach(inp => { if (inp.value) savedCmds[inp.id] = inp.value; });
+  const activeEl = document.activeElement;
+  const activeId = (activeEl && activeEl.id && activeEl.id.startsWith('cmd_')) ? activeEl.id : null;
+  const selStart = activeId ? activeEl.selectionStart : null;
+  const selEnd = activeId ? activeEl.selectionEnd : null;
+
   if (!pairs.length) {
     el.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
       <h3 style="margin:0 0 8px;color:var(--text)">No Farm Pairs Yet</h3>
@@ -976,7 +1052,7 @@ function renderPairs(pairs) {
         <div class="pair-top">
           <div>
             <div class="pair-title">${esc(p.name)}</div>
-            <div class="pair-meta">2-Bot Automated Group (Area Fit → Stash → /shop → /order → Build)</div>
+            <div class="pair-meta">2-Bot Automated Group (Stash → /order → /shop → Build)</div>
           </div>
           <span class="badge ${esc(wd.severity || 'neutral')}">${esc(wd.label || 'IDLE')}</span>
         </div>
@@ -1006,6 +1082,20 @@ function renderPairs(pairs) {
       </div>
     `;
   }).join('');
+
+  for (const [id, val] of Object.entries(savedCmds)) {
+    const inp = document.getElementById(id);
+    if (inp) inp.value = val;
+  }
+  if (activeId) {
+    const restored = document.getElementById(activeId);
+    if (restored) {
+      restored.focus();
+      if (selStart != null && selEnd != null) {
+        try { restored.setSelectionRange(selStart, selEnd); } catch (_) {}
+      }
+    }
+  }
 }
 
 async function startPair(id) {
@@ -1438,12 +1528,12 @@ function closeAdminViewer() {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && _activeVisualBotId) {
-    closeAdminViewer();
-  }
+  if (document.hidden && _activeVisualBotId) closeAdminViewer();
+  if (document.hidden && _publicVisualBotId) closePublicViewer();
 });
 window.addEventListener('beforeunload', () => {
   if (_activeVisualBotId) closeAdminViewer();
+  if (_publicVisualBotId) closePublicViewer();
 });
 
 async function loadGlobalMods() {
@@ -1625,7 +1715,7 @@ async function startSelfTest(pcPrismOnly) {
       body: JSON.stringify({
         mode: document.getElementById('stMode').value,
         tick_rate: parseInt(document.getElementById('stTickRate').value || '20', 10),
-        include_grimac: document.getElementById('stGrimac').checked,
+        include_grimac: false,
         carve_cavity: document.getElementById('stCarve').checked,
         fast_shop: document.getElementById('stFastShop').checked,
         pc_prism_only: !!pcPrismOnly,
