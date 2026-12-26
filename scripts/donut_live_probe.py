@@ -32,8 +32,8 @@ from typing import Any
 import bot_manager as bm
 
 PROBE_BOT_ID = "admin-donut-probe"
-MIN_MOD_VERSION = (2, 0, 93)
-MIN_MOD_VERSION_STR = "2.0.93"
+MIN_MOD_VERSION = (2, 0, 94)
+MIN_MOD_VERSION_STR = "2.0.94"
 TERMINAL_OVERALLS = {"PASS", "PARTIAL", "LOW_BALANCE", "FAIL", "STOPPED"}
 _STDOUT_INTEREST_RE = re.compile(
     r"(Connecting to|Failed to connect|Disconnected|Connection lost|kicked|banned|Invalid session"

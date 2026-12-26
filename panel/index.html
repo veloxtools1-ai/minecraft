@@ -1893,7 +1893,7 @@ async function refreshDonutProbeStatus() {
       const im = st.installed_mod || {};
       if (im.present && im.outdated) {
         det.style.color = '#fca5a5';
-        det.textContent = `⚠ Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.93'} JAR in Global Mods (delete older JARs) before running!`;
+        det.textContent = `⚠ Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.94'} JAR in Global Mods (delete older JARs) before running!`;
       } else if (im.present && im.duplicate) {
         det.style.color = '#fcd34d';
         det.textContent = `⚠ Multiple Farm Engine JARs in Global Mods (${(im.jars || []).length} found) — keep ONLY the latest JAR!`;
