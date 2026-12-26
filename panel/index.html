@@ -330,7 +330,7 @@ tr.row-susp td{opacity:.65}
           </div>
           <div class="field">
             <label>Shop Test Items (item:qty, comma-separated)</label>
-            <input id="dpShopItems" type="text" value="chest:16,redstone:64" />
+            <input id="dpShopItems" type="text" value="chest:16,redstone:64,diamond_pickaxe:1,diamond_shovel:1" />
           </div>
         </div>
         <div class="grid-2" style="margin-bottom:10px">
@@ -1889,7 +1889,19 @@ async function refreshDonutProbeStatus() {
       );
     }
     const det = document.getElementById('dpDetail');
-    if (det) det.textContent = st.detail || '';
+    if (det) {
+      const im = st.installed_mod || {};
+      if (im.present && im.outdated) {
+        det.style.color = '#fca5a5';
+        det.textContent = `⚠ Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.93'} JAR in Global Mods (delete older JARs) before running!`;
+      } else if (im.present && im.duplicate) {
+        det.style.color = '#fcd34d';
+        det.textContent = `⚠ Multiple Farm Engine JARs in Global Mods (${(im.jars || []).length} found) — keep ONLY the latest JAR!`;
+      } else {
+        det.style.color = '';
+        det.textContent = st.detail || '';
+      }
+    }
     const accEl = document.getElementById('dpKpiAcc');
     const balEl = document.getElementById('dpKpiBal');
     if (accEl) accEl.textContent = st.username || (st.bot_running ? 'Joining...' : '—');
@@ -1955,7 +1967,7 @@ async function startDonutProbe() {
         order_item: document.getElementById('dpOrderItem').value.trim() || 'cobblestone',
         order_qty: parseInt(document.getElementById('dpOrderQty').value || '10', 10),
         order_outbid: parseInt(document.getElementById('dpOrderOutbid').value || '1', 10),
-        shop_items: document.getElementById('dpShopItems').value.trim() || 'chest:16,redstone:64',
+        shop_items: document.getElementById('dpShopItems').value.trim() || 'chest:16,redstone:64,diamond_pickaxe:1,diamond_shovel:1',
         auto_disconnect: document.getElementById('dpAutoDisconnect').checked,
       }),
     });

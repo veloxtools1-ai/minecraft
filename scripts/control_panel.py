@@ -1002,7 +1002,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     order_qty=int(data.get("order_qty") or 10),
                     order_outbid=int(data.get("order_outbid") or 1),
                     max_order_price=int(data.get("max_order_price") or 50000),
-                    shop_items=str(data.get("shop_items") or "chest:16,redstone:64"),
+                    shop_items=str(data.get("shop_items") or "chest:16,redstone:64,diamond_pickaxe:1,diamond_shovel:1"),
                     fast_shop=bool(data.get("fast_shop", False)),
                     auto_disconnect=bool(data.get("auto_disconnect", True)),
                 )

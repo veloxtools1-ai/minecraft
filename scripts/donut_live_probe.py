@@ -32,13 +32,46 @@ from typing import Any
 import bot_manager as bm
 
 PROBE_BOT_ID = "admin-donut-probe"
+MIN_MOD_VERSION = (2, 0, 93)
+MIN_MOD_VERSION_STR = "2.0.93"
 TERMINAL_OVERALLS = {"PASS", "PARTIAL", "LOW_BALANCE", "FAIL", "STOPPED"}
 _STDOUT_INTEREST_RE = re.compile(
     r"(Connecting to|Failed to connect|Disconnected|Connection lost|kicked|banned|Invalid session"
     r"|Unauthorized|Authentication|proxy|SOCKS|Timed out|Unknown host|Unable to connect|Exception"
-    r"|\[SERVER_CHAT\]|\[System\] \[CHAT\]|DONUTSMP LIVE PROBE)",
+    r"|\[FarmIPC\]|\[DONUT_PROBE\]|\[SERVER_CHAT\]|\[System\] \[CHAT\]|DONUTSMP LIVE PROBE)",
     re.IGNORECASE,
 )
+_MOD_VER_RE = re.compile(r"corz-client-(\d+)\.(\d+)\.(\d+)\.jar$", re.IGNORECASE)
+
+
+def check_installed_mod_version() -> dict[str, Any]:
+    """Checks shared Global Mods folder for active corz-client-*.jar version and duplicates."""
+    try:
+        mods_dir = bm.get_shared_dir("mods")
+    except Exception:
+        return {"present": False, "outdated": False, "jars": [], "highest": "", "duplicate": False}
+    jars: list[tuple[tuple[int, int, int], str]] = []
+    if os.path.isdir(mods_dir):
+        for fn in sorted(os.listdir(mods_dir)):
+            if not fn.lower().endswith(".jar"):
+                continue
+            m = _MOD_VER_RE.match(fn)
+            if m:
+                jars.append(((int(m.group(1)), int(m.group(2)), int(m.group(3))), fn))
+    if not jars:
+        return {"present": False, "outdated": False, "jars": [], "highest": "", "duplicate": False}
+    jars.sort(key=lambda x: x[0], reverse=True)
+    hi_ver, hi_name = jars[0]
+    hi_str = f"{hi_ver[0]}.{hi_ver[1]}.{hi_ver[2]}"
+    return {
+        "present": True,
+        "outdated": hi_ver < MIN_MOD_VERSION,
+        "jars": [name for _, name in jars],
+        "highest": hi_str,
+        "highest_jar": hi_name,
+        "min_required": MIN_MOD_VERSION_STR,
+        "duplicate": len(jars) > 1,
+    }
 
 
 def _read_tail_lines(path: str, max_lines: int = 300) -> list[str]:
@@ -120,10 +153,18 @@ class DonutLiveProbeManager:
         order_qty: int = 10,
         order_outbid: int = 1,
         max_order_price: int = 50000,
-        shop_items: str = "chest:16,redstone:64",
+        shop_items: str = "chest:16,redstone:64,diamond_pickaxe:1,diamond_shovel:1",
         fast_shop: bool = False,
         auto_disconnect: bool = True,
     ) -> dict[str, Any]:
+        # Pre-flight Global Mods version guard: reject outdated corz-client JARs immediately instead of silently hanging!
+        mod_chk = check_installed_mod_version()
+        if mod_chk.get("present") and mod_chk.get("outdated"):
+            raise ValueError(
+                f"Outdated mod in Global Mods: found {mod_chk.get('highest_jar')} "
+                f"(need >= {MIN_MOD_VERSION_STR}) — upload corz-client-{MIN_MOD_VERSION_STR}.jar in Admin -> Global Mods, "
+                "delete older corz-client JARs, and retry!"
+            )
         tok = bm.clean_mc_token(str(access_token or ""))
         if not tok or tok == "0" or len(tok) < 20:
             raise ValueError("Please paste a valid Minecraft SSID (access token).")
@@ -143,7 +184,7 @@ class DonutLiveProbeManager:
         outbid = max(1, int(order_outbid or 1))
         max_ord = max(1, int(max_order_price or 50000))
         ord_item = (str(order_item or "cobblestone").strip().lower() or "cobblestone")
-        shop_spec = (str(shop_items or "chest:16,redstone:64").strip() or "chest:16,redstone:64")
+        shop_spec = (str(shop_items or "chest:16,redstone:64,diamond_pickaxe:1,diamond_shovel:1").strip() or "chest:16,redstone:64,diamond_pickaxe:1,diamond_shovel:1")
 
         # Cancel any prior monitor task & stop existing probe instance cleanly
         if self._monitor_task and not self._monitor_task.done():
@@ -195,7 +236,7 @@ class DonutLiveProbeManager:
                 pass
 
         # Write probe command BEFORE starting JVM so it arms on client tick #1!
-        bot.write_panel_cmd({
+        probe_cmd = {
             "action": "start_donut_live_probe",
             "order_item": ord_item,
             "order_qty": qty,
@@ -203,7 +244,8 @@ class DonutLiveProbeManager:
             "max_order_price": max_ord,
             "shop_items": shop_spec,
             "fast_shop": bool(fast_shop),
-        })
+        }
+        bot.write_panel_cmd(probe_cmd)
 
         self._auto_disconnect = bool(auto_disconnect)
         self._started_at = time.time()
@@ -213,7 +255,7 @@ class DonutLiveProbeManager:
         self._server = f"{host}:{port}"
 
         await bot.start()
-        self._monitor_task = asyncio.create_task(self._monitor_loop(manager, bot))
+        self._monitor_task = asyncio.create_task(self._monitor_loop(manager, bot, probe_cmd))
 
         return {
             "ok": True,
@@ -227,7 +269,8 @@ class DonutLiveProbeManager:
             "auto_disconnect": self._auto_disconnect,
         }
 
-    async def _monitor_loop(self, manager: bm.BotManager, bot: bm.BotRuntime) -> None:
+    async def _monitor_loop(self, manager: bm.BotManager, bot: bm.BotRuntime, probe_cmd: dict[str, Any] | None = None) -> None:
+        resent_cmd = False
         try:
             while True:
                 await asyncio.sleep(2.0)
@@ -235,6 +278,20 @@ class DonutLiveProbeManager:
                     break
                 status_path, _, _ = self._paths(bot)
                 st = _read_json_safe(status_path)
+                elapsed = time.time() - self._started_at
+                if not st and bot.running and elapsed >= 15.0 and not resent_cmd and probe_cmd is not None:
+                    resent_cmd = True
+                    try:
+                        bot.write_panel_cmd(probe_cmd)
+                    except Exception:
+                        pass
+                if not st and bot.running and elapsed >= 25.0 and not self._last_error:
+                    eng_st = bot.read_status_json() or {}
+                    jv = str(eng_st.get("mod_version") or "unknown")
+                    self._last_error = (
+                        f"Probe command not picked up by JVM after {int(elapsed)}s (status.json mod_version={jv}) — "
+                        f"verify corz-client-{MIN_MOD_VERSION_STR}.jar is active in Admin -> Global Mods!"
+                    )
                 overall = str(st.get("overall") or "").upper()
                 if overall in TERMINAL_OVERALLS and not bool(st.get("active", False)):
                     if self._auto_disconnect and bot.running:
@@ -317,6 +374,7 @@ class DonutLiveProbeManager:
             "order": st.get("order") or {},
             "shop": st.get("shop") or {},
             "last_error": self._scrub_token(self._last_error, bot),
+            "installed_mod": check_installed_mod_version(),
             "elapsed_s": int(max(0, time.time() - self._started_at)) if (self._started_at > 0 and bot_running) else 0,
             "auto_disconnect": self._auto_disconnect,
             "logs": combined_lines,
