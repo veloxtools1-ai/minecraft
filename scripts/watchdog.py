@@ -163,7 +163,25 @@ class FleetWatchdog:
                 "reason": msg,
             }
 
+        if group_state == "LOW_BALANCE":
+            return {
+                "code": "LOW_BALANCE",
+                "label": "BALANCE LOW",
+                "severity": "red",
+                "alert": True,
+                "reason": detail or "Bot balance too low — pay the bot more money and click Start Farm",
+            }
+
         if group_state == "ERROR":
+            low_d = detail.lower()
+            if "insufficient" in low_d or "balance low" in low_d or "not enough money" in low_d:
+                return {
+                    "code": "LOW_BALANCE",
+                    "label": "BALANCE LOW",
+                    "severity": "red",
+                    "alert": True,
+                    "reason": detail,
+                }
             return {
                 "code": "ERROR",
                 "label": "ERROR",
@@ -189,7 +207,7 @@ class FleetWatchdog:
         if group_state in ("WAITING_FOR_LEADER",):
             return {"code": "WAITING_FOR_LEADER", "label": "WAITING", "severity": "info", "alert": False, "reason": detail or "Waiting for Leader procurement"}
 
-        if group_state in ("STASH_BUY_CHESTS", "STASH_PLACE_CHESTS", "BUYING_SHOP", "DEPOSITING_SHOP", "ORDERING", "DEPOSITING_ORDER"):
+        if group_state in ("STASH_BUY_CHESTS", "STASH_PLACE_CHESTS", "ORDERING_INITIAL", "BUYING_SHOP", "DEPOSITING_SHOP", "ORDERING", "DEPOSITING_ORDER", "WORKER_SYNC_STASH_HOME", "WORKER_ORDERING"):
             proc = st.get("procurement") or {}
             sig = f"{group_state}|{detail}|{proc.get('shop_done',0)}|{proc.get('order_done',0)}|{pos}"
             if sig != ws.last_supply_sig or ws.last_supply_activity_ts == 0.0:
@@ -206,10 +224,13 @@ class FleetWatchdog:
             lbl_map = {
                 "STASH_BUY_CHESTS": "STASH SETUP",
                 "STASH_PLACE_CHESTS": "STASH SETUP",
+                "ORDERING_INITIAL": "ORDERING /ORDER",
                 "BUYING_SHOP": "BUYING /SHOP",
                 "DEPOSITING_SHOP": "BUYING /SHOP",
                 "ORDERING": "ORDERING /ORDER",
                 "DEPOSITING_ORDER": "ORDERING /ORDER",
+                "WORKER_SYNC_STASH_HOME": "STASH SYNC",
+                "WORKER_ORDERING": "ORDERING /ORDER",
             }
             return {
                 "code": group_state,

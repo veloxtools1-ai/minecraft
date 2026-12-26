@@ -155,6 +155,11 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px
 tr.row-risk td{background:rgba(239,68,68,.08)}
 tr.row-lag td{background:rgba(245,158,11,.07)}
 tr.row-susp td{opacity:.65}
+.screen-wrap{position:relative;display:inline-block;width:100%}
+.fps-hud{position:absolute;top:10px;left:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none;z-index:5}
+.fps-pill{background:rgba(5,7,12,.82);backdrop-filter:blur(4px);border:1px solid rgba(148,163,184,.28);color:#e2e8f0;font-family:var(--mono);font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px}
+.fps-pill.ok{border-color:rgba(34,197,94,.55);color:#86efac}
+.fps-pill.warn{border-color:rgba(245,158,11,.55);color:#fde68a}
 </style>
 </head>
 <body>
@@ -208,7 +213,6 @@ tr.row-susp td{opacity:.65}
   </div>
 
   <div class="wrap">
-    <div id="lagBanner" class="lag-banner"></div>
     <!-- KPI Strip -->
     <div class="kpi-grid">
       <div class="kpi">
@@ -251,6 +255,7 @@ tr.row-susp td{opacity:.65}
         <h2>Admin Console</h2>
         <button class="ghost sm" onclick="loadAdminData()">Reload Admin Data</button>
       </div>
+      <div id="lagBanner" class="lag-banner"></div>
 
       <div class="grid-2" style="margin-bottom:16px">
         <div class="subbox">
@@ -363,7 +368,10 @@ tr.row-susp td{opacity:.65}
         </div>
         <div id="admVisualBox" class="hidden">
           <div id="admVisualTitle" class="pair-meta" style="margin-bottom:6px"></div>
-          <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c" />
+          <div class="screen-wrap" style="max-width:720px">
+            <div id="admVisualFpsHud" class="fps-hud"></div>
+            <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c;display:block" />
+          </div>
         </div>
       </div>
 
@@ -412,9 +420,9 @@ tr.row-susp td{opacity:.65}
         <div style="overflow:auto">
         <table class="tbl">
           <thead>
-            <tr><th>Instance</th><th>State</th><th>Health</th><th>CPU</th><th>RAM</th><th>TPS</th><th>Mode</th><th>Control</th></tr>
+            <tr><th>Instance</th><th>State</th><th>Health</th><th>CPU</th><th>RAM</th><th>TPS</th><th>FPS</th><th>Mode</th><th>Control</th></tr>
           </thead>
-          <tbody id="admBotsTbody"><tr><td colspan="8" style="color:var(--muted)">Loading live telemetry...</td></tr></tbody>
+          <tbody id="admBotsTbody"><tr><td colspan="9" style="color:var(--muted)">Loading live telemetry...</td></tr></tbody>
         </table>
         </div>
       </div>
@@ -649,7 +657,10 @@ tr.row-susp td{opacity:.65}
       <button class="stop-btn sm" onclick="closePublicViewer()">Close Screen</button>
     </div>
     <div style="margin-bottom:10px">
-      <img id="pubScreenImg" style="width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c" />
+      <div class="screen-wrap">
+        <div id="pubScreenFpsHud" class="fps-hud"></div>
+        <img id="pubScreenImg" style="width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c;display:block" />
+      </div>
     </div>
     <div class="inline-row" style="gap:8px">
       <input id="pubScreenCmd" placeholder="Send command or chat to this bot (e.g. /home 1, /bal, /tpa ...)" onkeydown="if(event.key==='Enter')sendPublicScreenChat()" />
@@ -914,13 +925,12 @@ function renderKpis(data) {
   document.getElementById('kpiSubDetail').textContent = currentRole === 'admin' && cm
     ? `CPU ${cm.cpu.pct}% · RAM ${cm.ram.used_gb}/${cm.ram.total_gb} GB`
     : 'Zero-lag headless engine';
-  renderLagBanner(data.lag_warning);
 }
 
 function renderLagBanner(lw) {
   const el = document.getElementById('lagBanner');
   if (!el) return;
-  if (!lw || !lw.active) { el.className = 'lag-banner'; el.innerHTML = ''; return; }
+  if (currentRole !== 'admin' || !lw || !lw.active) { el.className = 'lag-banner'; el.innerHTML = ''; return; }
   const list = (lw.at_risk_instances || []).slice(0, 6).map(x =>
     `<div>• <strong>${esc(x.username)}</strong> — ${esc((x.risk || '').replace('_', ' ').toUpperCase())}: ${esc(x.summary || '')}</div>`).join('');
   const title = lw.level === 'critical' ? 'CRITICAL LAG / RISK' : 'LAG WARNING';
@@ -937,22 +947,28 @@ function renderBotMini(bot, roleLabel) {
   const sessTxt = sess === 'valid' ? 'SSID Valid' : (sess === 'invalid' ? 'SSID Expired' : (sess === 'cracked' ? 'Offline' : 'Pending'));
   const ping = bot.last_ping?.ok ? `${bot.last_ping.ping_ms}ms` : (bot.proxy?.enabled ? 'SOCKS5' : 'Direct');
   const stateTxt = bot.suspended ? 'Suspended' : (bot.mc_running ? 'Online' : (bot.running ? 'Booting' : 'Offline'));
+  const fpsTxt = (typeof bot.mc_fps === 'number' && bot.mc_running) ? ` · ${bot.mc_fps} FPS` : '';
   const inpId = 'cmd_' + String(bot.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const isLive = Boolean(bot.running || bot.mc_running);
+  const botCtlBtn = isLive
+    ? `<button class="ghost sm" style="padding:2px 7px;font-size:11px" onclick="botQuickAction('${esc(bot.id)}','stop')">Disconnect</button>`
+    : `<button class="primary sm" style="padding:2px 7px;font-size:11px" onclick="botQuickAction('${esc(bot.id)}','start')">Launch</button>`;
   return `
     <div class="bot-mini">
       <div class="bot-mini-top">
         <span class="bot-mini-name">${esc(bot.username)}</span>
-        <div class="inline-row" style="gap:6px">
-          <button class="ghost sm" style="padding:2px 8px;font-size:11px" onclick="openPublicViewer('${esc(bot.id)}','${esc(bot.username)}')">Live Screen</button>
+        <div class="inline-row" style="gap:5px;flex-wrap:wrap">
+          ${botCtlBtn}
+          ${isLive ? `<button class="ghost sm" style="padding:2px 7px;font-size:11px" onclick="openPublicViewer('${esc(bot.id)}','${esc(bot.username)}')">Live Screen</button>` : ''}
           <span class="role-tag ${roleLabel === 'Worker' ? 'worker' : ''}">${roleLabel}</span>
         </div>
       </div>
       <div class="bot-mini-sub">
-        Status: <strong>${stateTxt}</strong> · ${sessTxt}<br/>
+        Status: <strong>${stateTxt}</strong>${fpsTxt} · ${sessTxt}<br/>
         Server: ${esc(bot.proxy?.server_host || 'donutsmp.net')} (${ping})
       </div>
       <div class="inline-row" style="margin-top:8px;gap:6px">
-        <input id="${inpId}" style="padding:5px 8px;font-size:12px" placeholder="/command or chat..." onkeydown="if(event.key==='Enter')sendBotChat('${esc(bot.id)}','${inpId}')" />
+        <input id="${inpId}" style="padding:5px 8px;font-size:12px" placeholder="/tpa, /home, /bal or chat..." onkeydown="if(event.key==='Enter')sendBotChat('${esc(bot.id)}','${inpId}')" />
         <button class="primary sm" style="padding:5px 10px;font-size:12px;white-space:nowrap" onclick="sendBotChat('${esc(bot.id)}','${inpId}')">Send</button>
       </div>
     </div>
@@ -960,6 +976,38 @@ function renderBotMini(bot, roleLabel) {
 }
 
 let _publicVisualBotId = null;
+let _pubFpsTimer = null;
+let _admFpsTimer = null;
+
+function renderScreenFpsHud(elId, stats, rttMs, showAdminMeta) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!stats) {
+    el.innerHTML = '<span class="fps-pill">Connecting stream...</span>';
+    return;
+  }
+  const sfps = Number(stats.stream_fps || 0).toFixed(1);
+  const cap = stats.stream_cap_fps || 8;
+  const sCls = Number(stats.stream_fps || 0) >= Math.max(4, cap - 2) ? 'ok' : (Number(stats.stream_fps || 0) > 0 ? 'warn' : '');
+  const mcPill = (typeof stats.mc_fps === 'number')
+    ? `<span class="fps-pill ${stats.mc_fps >= 15 ? 'ok' : 'warn'}">MC: ${stats.mc_fps} FPS</span>`
+    : `<span class="fps-pill ${stats.live_render_active ? 'ok' : ''}">${stats.live_render_active ? '3D: ON' : '3D: Starting...'}</span>`;
+  const netCls = rttMs <= 180 ? 'ok' : 'warn';
+  const netPill = `<span class="fps-pill ${netCls}">Net: ${rttMs}ms${stats.frame_kb ? ' · ' + stats.frame_kb + ' KB/f' : ''}</span>`;
+  const admPill = (showAdminMeta && stats.tps != null)
+    ? `<span class="fps-pill">TPS: ${Number(stats.tps).toFixed(1)}${stats.cpu_pct != null ? ' · CPU ' + Math.round(stats.cpu_pct) + '%' : ''}</span>`
+    : '';
+  el.innerHTML = `<span class="fps-pill ${sCls}">Stream: ${sfps}/${cap} FPS</span>${mcPill}${netPill}${admPill}`;
+}
+
+async function pollStreamStats(botId, elId, showAdminMeta) {
+  const t0 = performance.now();
+  try {
+    const data = await api(`/api/stream/${encodeURIComponent(botId)}/stats`);
+    const rtt = Math.max(1, Math.round(performance.now() - t0));
+    renderScreenFpsHud(elId, data, rtt, showAdminMeta);
+  } catch (_) {}
+}
 
 function openPublicViewer(botId, name) {
   if (_publicVisualBotId && _publicVisualBotId !== botId) closePublicViewer();
@@ -967,19 +1015,38 @@ function openPublicViewer(botId, name) {
   document.getElementById('pubScreenTitle').textContent = `Live Screen — ${name}`;
   document.getElementById('pubScreenImg').src = `/api/stream/${encodeURIComponent(botId)}?t=${Date.now()}`;
   document.getElementById('pubScreenCmd').value = '';
+  renderScreenFpsHud('pubScreenFpsHud', null, 0, false);
   openModal('liveScreenModal');
+  pollStreamStats(botId, 'pubScreenFpsHud', false);
+  if (_pubFpsTimer) clearInterval(_pubFpsTimer);
+  _pubFpsTimer = setInterval(() => {
+    if (_publicVisualBotId) pollStreamStats(_publicVisualBotId, 'pubScreenFpsHud', false);
+  }, 1000);
 }
 
 function closePublicViewer() {
   const prevId = _publicVisualBotId;
   _publicVisualBotId = null;
+  if (_pubFpsTimer) { clearInterval(_pubFpsTimer); _pubFpsTimer = null; }
   const img = document.getElementById('pubScreenImg');
   if (img) img.src = '';
+  const hud = document.getElementById('pubScreenFpsHud');
+  if (hud) hud.innerHTML = '';
   closeModal('liveScreenModal');
   if (prevId) {
     const url = `/api/stream/${encodeURIComponent(prevId)}/stop`;
     if (navigator.sendBeacon) navigator.sendBeacon(url, '{}');
     else fetch(url, { method: 'POST', credentials: 'same-origin', body: '{}', keepalive: true }).catch(() => {});
+  }
+}
+
+async function botQuickAction(botId, act) {
+  try {
+    await api(`/api/bots/${encodeURIComponent(botId)}/${act}`, { method: 'POST', body: '{}' });
+    showToast(act === 'start' ? `Launching ${botId} (IDLE — ready to TP)...` : `Disconnected ${botId}.`);
+    await refreshAll();
+  } catch (e) {
+    showToast('Error: ' + e.message);
   }
 }
 
@@ -1033,7 +1100,7 @@ function renderPairs(pairs) {
       extraStrip = `<div class="alert-banner">AREA TOO SMALL — ${esc(fit?.message || wd.reason || 'Mined area cannot fit the farm. Enlarge the area and press Start Farm again.')}</div>`;
     } else if (wd.alert) {
       extraStrip = `<div class="alert-banner">${esc(wd.label)}: ${esc(wd.reason)}</div>`;
-    } else if (proc && (p.group_state === 'BUYING_SHOP' || p.group_state === 'DEPOSITING_SHOP' || p.group_state === 'ORDERING' || p.group_state === 'DEPOSITING_ORDER')) {
+    } else if (proc && (p.group_state === 'ORDERING_INITIAL' || p.group_state === 'BUYING_SHOP' || p.group_state === 'DEPOSITING_SHOP' || p.group_state === 'ORDERING' || p.group_state === 'DEPOSITING_ORDER')) {
       extraStrip = `<div class="info-strip">
         <span>/shop: <strong>${proc.shop_done}/${proc.shop_total}</strong></span>
         <span>/order: <strong>${proc.order_done}/${proc.order_total}</strong></span>
@@ -1043,16 +1110,24 @@ function renderPairs(pairs) {
       extraStrip = `<div class="info-strip"><span>${esc(p.detail)}</span></div>`;
     }
 
+    const botsAllRunning = Boolean(p.bots_all_running);
+    const botsRunning = Boolean(p.bots_running);
+    const botsOnline = Boolean(p.bots_online);
+    const launchBtn = !botsAllRunning
+      ? `<button class="primary sm" onclick="launchPair('${esc(p.id)}')">1. Launch Bots</button>`
+      : `<button class="ghost sm" onclick="disconnectPair('${esc(p.id)}')">Disconnect Bots</button>`;
     const actionBtn = p.active
       ? `<button class="stop-btn" onclick="stopPair('${esc(p.id)}')">Stop Farm</button>`
-      : `<button class="start-btn" onclick="startPair('${esc(p.id)}')">Start Farm</button>`;
+      : (botsOnline || botsRunning
+          ? `<button class="start-btn" onclick="startPair('${esc(p.id)}')">2. Start Farm</button>`
+          : `<button class="ghost sm" title="Launch bots first, TP them to the mined area, then click Start Farm" onclick="startPair('${esc(p.id)}')">2. Start Farm</button>`);
 
     return `
       <div class="pair-card ${wd.alert ? 'alert' : ''}">
         <div class="pair-top">
           <div>
             <div class="pair-title">${esc(p.name)}</div>
-            <div class="pair-meta">2-Bot Automated Group (Stash → /order → /shop → Build)</div>
+            <div class="pair-meta">Step 1: Launch Bots &amp; TP to mined area → Step 2: Start Farm</div>
           </div>
           <span class="badge ${esc(wd.severity || 'neutral')}">${esc(wd.label || 'IDLE')}</span>
         </div>
@@ -1077,7 +1152,10 @@ function renderPairs(pairs) {
             <button class="ghost sm" onclick="openSettingsModal('${esc(p.id)}')">Settings</button>
             <button class="ghost sm" onclick="deletePair('${esc(p.id)}')">Delete</button>
           </div>
-          ${actionBtn}
+          <div class="inline-row" style="gap:8px;flex-wrap:wrap">
+            ${launchBtn}
+            ${actionBtn}
+          </div>
         </div>
       </div>
     `;
@@ -1098,10 +1176,36 @@ function renderPairs(pairs) {
   }
 }
 
+async function launchPair(id) {
+  try {
+    await api(`/api/pairs/${encodeURIComponent(id)}/launch`, { method: 'POST', body: '{}' });
+    showToast('Bots launching IDLE — TP them into your mined area, then click 2. Start Farm.');
+    await refreshAll();
+  } catch (e) {
+    showToast('Launch error: ' + e.message);
+  }
+}
+
+async function disconnectPair(id) {
+  if (!confirm('Disconnect & shut down both bots in this Farm Group?')) return;
+  try {
+    await api(`/api/pairs/${encodeURIComponent(id)}/stop`, { method: 'POST', body: JSON.stringify({ stop_processes: true }) });
+    showToast('Both bots disconnected.');
+    await refreshAll();
+  } catch (e) {
+    showToast('Disconnect error: ' + e.message);
+  }
+}
+
 async function startPair(id) {
+  const pair = pairsCache.find(x => x.id === id);
+  if (pair && !pair.bots_running && !pair.bots_online) {
+    showToast('Launch Bots first (Step 1), TP them into your mined area, then click Start Farm!');
+    return;
+  }
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/start`, { method: 'POST', body: '{}' });
-    showToast('Farm Group started — checking mined area fit...');
+    showToast('Farm started — placing corner stash, ordering & shopping...');
     await refreshAll();
   } catch (e) {
     showToast('Error: ' + e.message);
@@ -1315,7 +1419,7 @@ function renderAdminBots(bots) {
   }
   const tb = document.getElementById('admBotsTbody');
   if (tb && !_telemetryLoaded) {
-    tb.innerHTML = '<tr><td colspan="8" style="color:var(--muted)">Loading live telemetry...</td></tr>';
+    tb.innerHTML = '<tr><td colspan="9" style="color:var(--muted)">Loading live telemetry...</td></tr>';
   }
 }
 
@@ -1370,6 +1474,15 @@ function renderTelemetry(t) {
       live ? `<button class="ghost sm" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">Watch</button>` : '',
       `<button class="ghost sm" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">→ ${nextMode}</button>`,
     ].join(' ');
+    const fpsCell = (() => {
+      if (!live) return '<span class="badge neutral">—</span>';
+      const parts = [];
+      if (typeof b.mc_fps === 'number') parts.push(`MC ${b.mc_fps}`);
+      if (b.stream_fps > 0) parts.push(`Vid ${Number(b.stream_fps).toFixed(1)}`);
+      if (!parts.length) return `<span class="badge neutral">${b.live_render_active ? '3D ON' : 'Headless'}</span>`;
+      const fCls = (typeof b.mc_fps === 'number' && b.mc_fps < 10 && b.live_render_active) ? 'warn' : 'ok';
+      return `<span class="badge ${fCls}">${parts.join(' · ')}</span>`;
+    })();
     return `<tr class="${rowCls}">
       <td><strong>${esc(b.username)}</strong> <span style="color:var(--muted)">(${esc(b.id)})</span><br/>${tag}<span class="pair-meta">${esc(b.role || '—')}${b.pair_name ? ' · ' + esc(b.pair_name) : ''} · port ${esc(b.multibot_port)} · ${b.proc_count || 0} proc</span></td>
       <td><span class="badge ${stCls}">${state}</span></td>
@@ -1377,11 +1490,12 @@ function renderTelemetry(t) {
       <td><div class="mcell"><span>${b.cpu_pct ?? 0}% <span style="color:var(--muted)">(${b.vcpu_cores ?? 0} vCPU)</span></span>${meterHtml((b.cpu_pct || 0) / 2, 50, 75)}</div></td>
       <td><div class="mcell"><span>${Math.round(b.rss_mb || 0)} / ${Math.round(b.xmx_mb || 0)} MB (${b.ram_pct ?? 0}%)</span>${meterHtml(b.ram_pct, 83, 93)}</div></td>
       <td><span class="badge ${tpsCls}">${tps}</span></td>
+      <td>${fpsCell}</td>
       <td>${esc(b.render_mode)}</td>
       <td><div class="inline-row" style="flex-wrap:wrap;gap:4px">${ctl}</div></td>
     </tr>`;
   });
-  document.getElementById('admBotsTbody').innerHTML = rows.join('') || '<tr><td colspan="8" style="color:var(--muted)">No instances.</td></tr>';
+  document.getElementById('admBotsTbody').innerHTML = rows.join('') || '<tr><td colspan="9" style="color:var(--muted)">No instances.</td></tr>';
 
   const orph = t.orphans || [];
   document.getElementById('admOrphansTbody').innerHTML = orph.length ? orph.map(o => `<tr class="row-lag">
@@ -1497,9 +1611,15 @@ function openAdminViewer(botId, name) {
   _activeVisualBotId = botId;
   const sel = document.getElementById('admVisualBot');
   if (sel) sel.value = botId;
-  document.getElementById('admVisualTitle').textContent = `Live Visual Screen — ${name} (8 FPS · Auto-Off when hidden/closed)`;
+  document.getElementById('admVisualTitle').textContent = `Live Visual Screen — ${name} (8 FPS cap · Auto-Off when hidden/closed)`;
   document.getElementById('admVisualImg').src = `/api/stream/${encodeURIComponent(botId)}?t=${Date.now()}`;
   document.getElementById('admVisualBox').classList.remove('hidden');
+  renderScreenFpsHud('admVisualFpsHud', null, 0, true);
+  pollStreamStats(botId, 'admVisualFpsHud', true);
+  if (_admFpsTimer) clearInterval(_admFpsTimer);
+  _admFpsTimer = setInterval(() => {
+    if (_activeVisualBotId) pollStreamStats(_activeVisualBotId, 'admVisualFpsHud', true);
+  }, 1000);
   const badge = document.getElementById('admVisualBadge');
   badge.textContent = 'LIVE · 8 FPS (AUTO-OFF WHEN HIDDEN)';
   badge.className = 'badge ok';
@@ -1508,8 +1628,11 @@ function openAdminViewer(botId, name) {
 function closeAdminViewer() {
   const prevId = _activeVisualBotId;
   _activeVisualBotId = null;
+  if (_admFpsTimer) { clearInterval(_admFpsTimer); _admFpsTimer = null; }
   const img = document.getElementById('admVisualImg');
   if (img) img.src = '';
+  const hud = document.getElementById('admVisualFpsHud');
+  if (hud) hud.innerHTML = '';
   const box = document.getElementById('admVisualBox');
   if (box) box.classList.add('hidden');
   const badge = document.getElementById('admVisualBadge');

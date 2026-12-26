@@ -394,6 +394,15 @@ class BotRuntime:
         os.makedirs(d, exist_ok=True)
         return d
 
+    def clear_panel_cmd(self) -> None:
+        """Removes any pending panel_cmd.json so launching a bot never auto-triggers a stale farm start."""
+        p = os.path.join(self.ipc_dir(), "panel_cmd.json")
+        if os.path.isfile(p):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
     def write_panel_cmd(self, payload: dict[str, Any]) -> str:
         """Atomically writes panel_cmd.json for zero-chat-leak JVM IPC (polled every 5 ticks)."""
         d = self.ipc_dir()
@@ -547,6 +556,7 @@ class BotRuntime:
             "account_mode": "msa" if (self.cfg.get("access_token") and self.cfg.get("access_token") != "0") else "cracked",
             "uuid": self.cfg.get("uuid", "00000000-0000-0000-0000-000000000000"),
             "max_fps": int(self.cfg.get("max_fps") or 40),
+            "mc_fps": (st_json.get("fps") if isinstance(st_json, dict) and isinstance(st_json.get("fps"), (int, float)) else None),
             "render_distance": max(6, min(10, int(self.cfg.get("render_distance") or 8))),
             "resolution": "{}x{}".format(*parse_resolution(self.cfg.get("resolution"), self.render_mode)),
             "proxy": st.safe_public_config(self.get_effective_proxy_cfg()),
@@ -1240,9 +1250,13 @@ class BotManager:
         rel_y = int(l_st.get("relY") or 0)
 
         active = bool(
-            (l_st.get("group_state") not in (None, "", "IDLE", "COMPLETE", "AREA_TOO_SMALL", "ERROR"))
+            (l_st.get("group_state") not in (None, "", "IDLE", "COMPLETE", "AREA_TOO_SMALL", "LOW_BALANCE", "ERROR"))
             or l_st.get("enabled")
         )
+        l_running = bool((l_sum or {}).get("running"))
+        w_running = bool((w_sum or {}).get("running"))
+        l_online = bool((l_sum or {}).get("mc_running"))
+        w_online = bool((w_sum or {}).get("mc_running"))
         return {
             "id": p["id"],
             "name": p.get("name") or p["id"],
@@ -1253,6 +1267,10 @@ class BotManager:
             "settings": dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {})),
             "created_at": p.get("created_at", 0),
             "active": active,
+            "bots_running": l_running or w_running,
+            "bots_all_running": l_running and w_running,
+            "bots_online": l_online or w_online,
+            "bots_all_online": l_online and w_online,
             "group_state": str(l_st.get("group_state") or "IDLE"),
             "detail": str(l_st.get("detail") or pair_wd.get("reason") or "Ready"),
             "area_fit": l_st.get("area_fit"),
@@ -1365,6 +1383,29 @@ class BotManager:
         self._save_bots_json()
         self._save_pairs_json()
         return {"ok": True, "deleted": pair_id}
+
+    async def launch_pair(self, pair_id: str) -> dict[str, Any]:
+        """Launches both Leader & Worker Minecraft processes IDLE (no auto-farm!) so operator can TP/position them first."""
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        if not l_bot or not w_bot:
+            raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
+        if l_bot.suspended:
+            raise ValueError(f"Leader instance '{l_bot.username}' is suspended by Admin — resume it first.")
+        if w_bot.suspended:
+            raise ValueError(f"Worker instance '{w_bot.username}' is suspended by Admin — resume it first.")
+
+        # Clear any stale panel_cmd.json so neither bot starts farming until operator clicks Start Farm!
+        l_bot.clear_panel_cmd()
+        w_bot.clear_panel_cmd()
+        if not l_bot.running:
+            await l_bot.start()
+        if not w_bot.running:
+            await w_bot.start()
+        return {"ok": True, "action": "launch", "pair": self.build_pair_summary(pair_id)}
 
     async def start_pair(self, pair_id: str) -> dict[str, Any]:
         if pair_id not in self.pairs:

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import hashlib
 import json
 import os
 import platform
@@ -313,7 +314,15 @@ class LocalTestServerManager:
                     break
             if src:
                 if os.path.abspath(src) != os.path.abspath(dst):
-                    if (not os.path.isfile(dst)) or os.path.getsize(src) != os.path.getsize(dst):
+                    need_copy = not os.path.isfile(dst)
+                    if not need_copy:
+                        try:
+                            sh = hashlib.sha256(open(src, "rb").read()).hexdigest()
+                            dh = hashlib.sha256(open(dst, "rb").read()).hexdigest()
+                            need_copy = sh != dh
+                        except OSError:
+                            need_copy = True
+                    if need_copy:
                         try:
                             shutil.copy2(src, dst)
                             self._log(f"Installed plugin {jar_name} ({os.path.getsize(dst)} bytes)")
@@ -505,8 +514,8 @@ class LocalTestServerManager:
         tick_rate: int = 20,
         port: int = SELF_TEST_MULTIBOT_PORT,
         fast_shop: bool = True,
-        order_max_price: int = 50_000,
-        max_shop_confirm_price: int = 5_000_000,
+        order_max_price: int = 1_000_000,
+        max_shop_confirm_price: int = 1_000_000_000,
     ) -> dict[str, Any]:
         return {
             "action": "setup_fresh_world_test",
@@ -528,8 +537,8 @@ class LocalTestServerManager:
         carve_cavity: bool = True,
         tick_rate: int = 20,
         fast_shop: bool = True,
-        order_max_price: int = 50_000,
-        max_shop_confirm_price: int = 5_000_000,
+        order_max_price: int = 1_000_000,
+        max_shop_confirm_price: int = 1_000_000_000,
     ) -> dict[str, Any]:
         """
         1-Click Full World Auto-Setup (New +500 X location, clear inv, survival, carve cavity,

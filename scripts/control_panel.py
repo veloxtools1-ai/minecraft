@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from collections import deque
 import hashlib
 import hmac
 import json
@@ -405,6 +406,49 @@ class AdminFrameGrabber:
         self.viewers: set[int] = set()
         self.task: asyncio.Task | None = None
         self._last_lease_ms = 0.0
+        self._frame_times: deque[float] = deque(maxlen=64)
+        self.last_frame_bytes = 0
+        self.last_frame_ts = 0.0
+
+    def stream_fps(self) -> float:
+        now = time.monotonic()
+        if self.last_frame_ts <= 0.0 or (now - self.last_frame_ts) > 2.5:
+            return 0.0
+        while self._frame_times and (now - self._frame_times[0]) > 3.0:
+            self._frame_times.popleft()
+        n = len(self._frame_times)
+        if n <= 1:
+            return 0.0 if n == 0 else round(1.0 / max(0.125, now - self._frame_times[0]), 1)
+        span = max(0.25, now - self._frame_times[0])
+        return round(min(float(ADMIN_MAX_STREAM_FPS), (n - 1) / span), 1)
+
+    def stats(self, tel_inst: dict[str, Any] | None = None, is_admin: bool = False) -> dict[str, Any]:
+        sfps = self.stream_fps()
+        st_json = self.bot.read_status_json() or {}
+        mc_fps_raw = st_json.get("fps")
+        mc_fps = int(mc_fps_raw) if isinstance(mc_fps_raw, (int, float)) else None
+        frame_kb = round(self.last_frame_bytes / 1024.0, 1) if self.last_frame_bytes > 0 else 0.0
+        bitrate_kbps = int(round(sfps * self.last_frame_bytes * 8.0 / 1000.0)) if sfps > 0 else 0
+        out: dict[str, Any] = {
+            "ok": True,
+            "bot_id": self.bot.bot_id,
+            "username": self.bot.username,
+            "running": self.bot.running,
+            "mc_running": bool(self.bot.mc_proc and self.bot.mc_proc.poll() is None),
+            "stream_fps": sfps,
+            "stream_cap_fps": ADMIN_MAX_STREAM_FPS,
+            "mc_fps": mc_fps,
+            "live_render_active": bool(st_json.get("live_render_active")),
+            "frame_kb": frame_kb,
+            "bitrate_kbps": bitrate_kbps,
+            "viewers": len(self.viewers),
+            "server_ts_ms": int(time.time() * 1000),
+        }
+        if is_admin and tel_inst:
+            out["tps"] = tel_inst.get("effective_tps")
+            out["cpu_pct"] = tel_inst.get("cpu_pct")
+            out["rss_mb"] = tel_inst.get("rss_mb")
+        return out
 
     def _set_jvm_live_render(self, enabled: bool, ttl_ms: int = 20000) -> None:
         try:
@@ -477,7 +521,12 @@ class AdminFrameGrabber:
                     if last_end != -1:
                         start = buf.rfind(b"\xff\xd8", 0, last_end)
                         if start != -1:
-                            self.latest_jpeg = bytes(buf[start:last_end + 2])
+                            frame_bytes = bytes(buf[start:last_end + 2])
+                            self.latest_jpeg = frame_bytes
+                            self.last_frame_bytes = len(frame_bytes)
+                            now_m = time.monotonic()
+                            self.last_frame_ts = now_m
+                            self._frame_times.append(now_m)
                             self.seq += 1
                             ev = self.event
                             self.event = asyncio.Event()
@@ -852,6 +901,18 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, {"ok": True, "bot_id": bid, "live_render": False})
             return
 
+        if path.startswith("/api/stream/") and path.endswith("/stats") and method == "GET":
+            bid = path[len("/api/stream/"):-len("/stats")].strip("/")
+            bot = MANAGER.get_bot(bid or None)
+            grabber = get_admin_grabber(bot)
+            tel_inst = None
+            if is_admin and TELEMETRY is not None:
+                snap = TELEMETRY.get_last_snapshot(MANAGER, SELFTEST)
+                tel_inst = next((x for x in (snap or {}).get("instances", []) if x.get("id") == bot.bot_id), None)
+            res = grabber.stats(tel_inst=tel_inst, is_admin=is_admin)
+            await send_json(writer, res if is_admin else sanitize_for_client(res))
+            return
+
         if path.startswith("/api/stream/") and method == "GET":
             bid = path[len("/api/stream/"):].strip("/")
             bot = MANAGER.get_bot(bid or None)
@@ -1029,6 +1090,10 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
         if path == "/api/admin/telemetry" and method == "GET":
             assert TELEMETRY is not None
             snap = await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
+            for inst in snap.get("instances") or []:
+                g = ADMIN_GRABBERS.get(inst.get("id") or "")
+                inst["stream_fps"] = g.stream_fps() if g else 0.0
+                inst["stream_viewers"] = len(g.viewers) if g else 0
             await send_json(writer, {"ok": True, **snap})
             return
 
@@ -1104,6 +1169,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     await bot.stop()
                     await bot.start()
                 await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
+                return
+            if method == "POST" and act == "launch":
+                try:
+                    res = await MANAGER.launch_pair(pid)
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
                 return
             if method == "POST" and act == "start":
                 try:
@@ -1224,27 +1296,8 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
         if path == "/api/pairs" and method == "GET":
             pairs = MANAGER.list_pairs()
             alerts = sum(1 for p in pairs if (p.get("watchdog") or {}).get("alert"))
-            snap = TELEMETRY.get_last_snapshot(MANAGER, SELFTEST) if TELEMETRY is not None else None
-            lw = (snap or {}).get("lag_warning")
-            client_lw = None
-            if lw:
-                client_lw = {
-                    "level": lw.get("level", "ok"),
-                    "active": bool(lw.get("active")),
-                    "summary": scrub_sensitive_text(str(lw.get("summary") or "")),
-                    "at_risk_count": int(lw.get("at_risk_count") or 0),
-                    "lagging_count": int(lw.get("lagging_count") or 0),
-                    "at_risk_instances": [
-                        {
-                            "id": x.get("id"),
-                            "username": x.get("username"),
-                            "risk": x.get("risk"),
-                            "summary": scrub_sensitive_text(str(x.get("summary") or "")),
-                        }
-                        for x in (lw.get("at_risk_instances") or [])
-                        if not x.get("unpaired")
-                    ],
-                }
+            snap = TELEMETRY.get_last_snapshot(MANAGER, SELFTEST) if (is_admin and TELEMETRY is not None) else None
+            lw = (snap or {}).get("lag_warning") if is_admin else None
             payload = {
                 "ok": True,
                 "uptime_s": int(time.time() - BOOT_TIME),
@@ -1252,7 +1305,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 "alerts": alerts,
                 "max_pairs": None if is_admin else (access_cfg["client_max_instances"] // 2),
                 "expires_at": 0 if is_admin else access_cfg["client_expires_at"],
-                "lag_warning": lw if is_admin else client_lw,
+                "lag_warning": lw if is_admin else None,
                 "container_metrics": (snap or {}).get("container") if is_admin else None,
                 "system_mem": bm.get_system_mem() if is_admin else None,
             }
@@ -1314,6 +1367,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 del_bots = (query.get("delete_bots") or ["false"])[0].lower() == "true"
                 res = await MANAGER.delete_pair(pid, delete_bots=del_bots)
                 await send_json(writer, res)
+                return
+            if method == "POST" and act == "launch":
+                try:
+                    res = await MANAGER.launch_pair(pid)
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
                 return
             if method == "POST" and act == "start":
                 try:
@@ -1384,6 +1444,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             if method == "DELETE" and not act:
                 await MANAGER.delete_bot(bid)
                 await send_json(writer, {"ok": True, "deleted": bid})
+                return
+            if method == "POST" and act == "launch":
+                try:
+                    res = await MANAGER.launch_pair(pid)
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
                 return
             if method == "POST" and act == "start":
                 if not is_admin:

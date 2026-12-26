@@ -956,6 +956,8 @@ class RenderTelemetrySampler:
                     "ram_pct": risk_eval["ram_pct"],
                     "threads": threads,
                     "effective_tps": eff_tps,
+                    "mc_fps": (eng_st.get("fps") if isinstance(eng_st.get("fps"), (int, float)) else None),
+                    "live_render_active": bool(eng_st.get("live_render_active")),
                     "heartbeat_age_s": hb_age_s,
                     "risk": risk_eval["risk"],
                     "risk_severity": risk_eval["severity"],
