@@ -44,6 +44,7 @@ import bot_manager as bm  # noqa: E402
 import discord_alerts as da  # noqa: E402
 import donut_live_probe as dlp  # noqa: E402
 import local_test_server as lts  # noqa: E402
+import ms_auth  # noqa: E402
 import socks5_tunnel as st  # noqa: E402
 import system_telemetry as tel  # noqa: E402
 
@@ -58,11 +59,59 @@ DONUT_PROBE: dlp.DonutLiveProbeManager | None = None
 TELEMETRY: tel.RenderTelemetrySampler | None = None
 ALERTS: da.DiscordAlertMonitor | None = None
 
+PENDING_MS_AUTH: dict[str, dict[str, Any]] = {}
+PENDING_MS_AUTH_TTL_S = 300.0
+
 CLIENT_ALLOWED_BOT_FIELDS = {
-    "username", "access_token", "account_mode",
+    "username", "access_token", "refresh_token", "ms_auth_handle", "account_mode",
     "proxy_string", "proxy_enabled", "proxy_host", "proxy_port", "proxy_user", "proxy_pass",
     "server_host", "server_port", "role", "pair_id", "start_now", "restart",
 }
+
+
+def _prune_pending_ms_auth() -> None:
+    now = time.time()
+    for k in list(PENDING_MS_AUTH.keys()):
+        if now - float(PENDING_MS_AUTH[k].get("created_at") or 0.0) > PENDING_MS_AUTH_TTL_S:
+            PENDING_MS_AUTH.pop(k, None)
+
+
+def _store_pending_ms_auth(result: dict[str, Any]) -> str:
+    _prune_pending_ms_auth()
+    handle = secrets.token_urlsafe(18)
+    PENDING_MS_AUTH[handle] = {
+        "created_at": time.time(),
+        "access_token": result.get("access_token", ""),
+        "refresh_token": result.get("refresh_token", ""),
+        "token_expires_at": int(result.get("expires_at") or (int(time.time()) + 86400)),
+        "username": result.get("username", ""),
+        "uuid": result.get("uuid_dashed", ""),
+        "auth_source": result.get("auth_source", "ms_device"),
+    }
+    return handle
+
+
+def _resolve_ms_auth_handle_into(bot_payload: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(bot_payload, dict):
+        return bot_payload
+    handle = str(bot_payload.get("ms_auth_handle") or "").strip()
+    if not handle:
+        return bot_payload
+    _prune_pending_ms_auth()
+    entry = PENDING_MS_AUTH.pop(handle, None)
+    if not entry:
+        raise ValueError("Microsoft sign-in session expired (5 min limit) — please sign in again.")
+    out = dict(bot_payload)
+    out.pop("ms_auth_handle", None)
+    out["access_token"] = entry["access_token"]
+    out["refresh_token"] = entry["refresh_token"]
+    out["token_expires_at"] = entry["token_expires_at"]
+    out["username"] = entry["username"]
+    out["uuid"] = entry["uuid"]
+    out["auth_source"] = entry["auth_source"]
+    out["account_mode"] = "msa"
+    out["_skip_mojang_check"] = True
+    return out
 CLIENT_ALLOWED_PAIR_SETTINGS = {
     "fast_shop", "skip_procurement", "order_max_price", "order_outbid", "max_shop_confirm_price",
     "skip_lava", "skip_lower_basin", "crafter_config", "stop_on_staff",
@@ -222,6 +271,7 @@ def sanitize_for_client(obj: Any) -> Any:
         "game_dir", "mods_dir", "schematics_dir", "schematic", "overnight_schematic",
         "jvm_xmx", "max_fps", "render_distance", "resolution", "render_mode",
         "display", "novnc_port", "mc_pid", "last_exit_code", "multibot_port",
+        "refresh_token", "access_token", "webhook_url",
     }
     if isinstance(obj, dict):
         out: dict[str, Any] = {}
@@ -1339,16 +1389,68 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, {"ok": True, "bot_id": bot.bot_id, "source": src, "lines": read_log_tail(bot, src, lines)})
             return
 
-        # ==================== TOKEN & PROXY VALIDATION ====================
+        # ==================== TOKEN, MS OAUTH2 DEVICE SIGN-IN & PROXY VALIDATION ====================
 
         if path == "/api/token/validate" and method == "POST":
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
+                rt = str(data.get("refresh_token") or "").strip()
+                if rt:
+                    exch = await asyncio.to_thread(ms_auth.exchange_refresh_token, rt)
+                    if exch.get("ok"):
+                        handle = _store_pending_ms_auth(exch)
+                        await send_json(writer, {
+                            "ok": True, "valid": True, "auth_source": "refresh_token",
+                            "username": exch["username"], "uuid_dashed": exch["uuid_dashed"],
+                            "expires_at": exch["expires_at"], "ms_auth_handle": handle,
+                        })
+                    else:
+                        await send_json(writer, {
+                            "ok": False, "valid": False,
+                            "http_status": exch.get("http_status", 401),
+                            "error": exch.get("error", "Refresh token rejected."),
+                        })
+                    return
                 tok = str(data.get("access_token") or data.get("token") or "")
                 res = await asyncio.to_thread(bm.fetch_mc_profile_from_token, tok)
                 await send_json(writer, res)
             except Exception as exc:
                 await send_json(writer, {"ok": False, "valid": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/auth/ms/device-start" and method == "POST":
+            try:
+                res = await asyncio.to_thread(ms_auth.start_device_code_flow)
+                await send_json(writer, res, status=200 if res.get("ok") else 400)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/auth/ms/device-poll" and method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                dc = str(data.get("device_code") or "").strip()
+                res = await asyncio.to_thread(ms_auth.poll_device_code_flow, dc)
+                if res.get("ok") and res.get("status") == "complete":
+                    handle = _store_pending_ms_auth(res)
+                    await send_json(writer, {
+                        "ok": True,
+                        "status": "complete",
+                        "ms_auth_handle": handle,
+                        "username": res.get("username", ""),
+                        "uuid_dashed": res.get("uuid_dashed", ""),
+                        "expires_at": res.get("expires_at", 0),
+                        "has_refresh_token": bool(res.get("refresh_token")),
+                    })
+                    return
+                await send_json(writer, {
+                    "ok": bool(res.get("ok")),
+                    "status": res.get("status", "error"),
+                    "slow_down": bool(res.get("slow_down", False)),
+                    "error": res.get("error", ""),
+                }, status=200 if res.get("status") == "pending" else 400)
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "status": "error", "error": str(exc)}, status=400)
             return
 
         if path == "/api/proxy/test" and method == "POST":
@@ -1424,6 +1526,10 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     if "trusted_players" in data:
                         clean["trusted_players"] = data["trusted_players"]
                     data = clean
+                if isinstance(data.get("leader"), dict):
+                    data["leader"] = _resolve_ms_auth_handle_into(data["leader"])
+                if isinstance(data.get("worker"), dict):
+                    data["worker"] = _resolve_ms_auth_handle_into(data["worker"])
                 pair = await MANAGER.create_pair(data)
                 await send_json(writer, {"ok": True, "pair": pair if is_admin else sanitize_for_client(pair)})
             except Exception as exc:
@@ -1530,6 +1636,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 data = json.loads(body.decode("utf-8") or "{}")
                 if not is_admin:
                     data = filter_client_bot_payload(data)
+                data = _resolve_ms_auth_handle_into(data)
                 bot = await MANAGER.create_bot(data)
                 summary = bot.public_summary(MANAGER.watchdog)
                 await send_json(writer, {"ok": True, "bot": summary if is_admin else sanitize_for_client(summary)})
@@ -1550,11 +1657,24 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     data = json.loads(body.decode("utf-8") or "{}")
                     if not is_admin:
                         data = filter_client_bot_payload(data)
+                    data = _resolve_ms_auth_handle_into(data)
                     MANAGER.update_bot(bid, data)
                     if data.get("restart"):
                         await bot.restart_mc()
                     summary = bot.public_summary(MANAGER.watchdog)
                     await send_json(writer, {"ok": True, "bot": summary if is_admin else sanitize_for_client(summary)})
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
+                return
+            if method == "POST" and act == "refresh-token":
+                try:
+                    data = json.loads(body.decode("utf-8") or "{}") if body else {}
+                    res = await MANAGER.refresh_bot_token(bid, force=True, restart_if_invalid=True)
+                    if res.get("ok") and data.get("restart") and bot.running:
+                        await bot.restart_mc()
+                    if not is_admin:
+                        res = sanitize_for_client(res)
+                    await send_json(writer, res, status=200 if res.get("ok") else 400)
                 except Exception as exc:
                     await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
                 return
@@ -1632,13 +1752,18 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
 
 async def _telemetry_bg_loop(stop_event: asyncio.Event) -> None:
-    """Samples real Render cgroup CPU/RAM & evaluates Discord stall/death alerts every 2.5s."""
+    """Samples real Render cgroup CPU/RAM, evaluates Discord alerts (2.5s), and auto-refreshes expiring MS tokens (60s)."""
+    last_refresh_check = 0.0
     while not stop_event.is_set():
         try:
             if TELEMETRY is not None and MANAGER is not None:
                 await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
             if ALERTS is not None and MANAGER is not None:
                 await asyncio.to_thread(ALERTS.evaluate_all, MANAGER)
+            now_t = time.time()
+            if MANAGER is not None and (now_t - last_refresh_check) >= 60.0:
+                last_refresh_check = now_t
+                await MANAGER.auto_refresh_expiring_tokens()
         except Exception:
             pass
         try:

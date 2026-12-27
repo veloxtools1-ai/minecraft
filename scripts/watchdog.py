@@ -201,8 +201,8 @@ class FleetWatchdog:
             }
 
         # 3. Pre-build automated phases (exempt from build-loop checks; monitor only for hard 180s supply stall)
-        if group_state == "BASIC_SETTINGS":
-            return {"code": "BASIC_SETTINGS", "label": "DOING BASICS", "severity": "info", "alert": False, "reason": detail or "Configuring /settings (Gameplay & Teleports)"}
+        if group_state in ("BASIC_SETTINGS", "BASICS_CLEAR_SHOP"):
+            return {"code": group_state, "label": "DOING BASICS", "severity": "info", "alert": False, "reason": detail or "Configuring /settings & clearing /shop"}
 
         if group_state in ("LOADING_SCHEMATIC", "SCANNING_AREA"):
             return {"code": group_state, "label": "SCANNING AREA", "severity": "info", "alert": False, "reason": detail}
@@ -216,7 +216,7 @@ class FleetWatchdog:
         if group_state in ("LIVE_PROBE",):
             return {"code": "LIVE_PROBE", "label": "LIVE PROBE", "severity": "info", "alert": False, "reason": detail or "Running Admin DonutSMP Live Probe"}
 
-        if group_state in ("STASH_BUY_CHESTS", "STASH_PLACE_CHESTS", "ORDERING_INITIAL", "BUYING_SHOP", "DEPOSITING_SHOP", "ORDERING", "DEPOSITING_ORDER", "WORKER_SYNC_STASH_HOME", "WORKER_ORDERING"):
+        if group_state in ("CHECK_EXISTING_STASH", "SCAN_EXISTING_STASH", "STASH_BUY_CHESTS", "STASH_PLACE_CHESTS", "ORDERING_INITIAL", "BUYING_SHOP", "DEPOSITING_SHOP", "ORDERING", "DEPOSITING_ORDER", "WORKER_SYNC_STASH_HOME", "WORKER_ORDERING"):
             proc = st.get("procurement") or {}
             sig = f"{group_state}|{detail}|{proc.get('shop_done',0)}|{proc.get('order_done',0)}|{pos}"
             if sig != ws.last_supply_sig or ws.last_supply_activity_ts == 0.0:
@@ -231,6 +231,8 @@ class FleetWatchdog:
                     "reason": f"Procurement stalled in {group_state} for {int(ts - ws.last_supply_activity_ts)}s",
                 }
             lbl_map = {
+                "CHECK_EXISTING_STASH": "STASH SETUP",
+                "SCAN_EXISTING_STASH": "STASH SETUP",
                 "STASH_BUY_CHESTS": "STASH SETUP",
                 "STASH_PLACE_CHESTS": "STASH SETUP",
                 "ORDERING_INITIAL": "ORDERING /ORDER",

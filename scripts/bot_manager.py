@@ -35,6 +35,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+import ms_auth  # noqa: E402
 import socks5_tunnel as st  # noqa: E402
 import system_telemetry as telemetry_mod  # noqa: E402
 from watchdog import FleetWatchdog  # noqa: E402
@@ -598,7 +599,19 @@ class BotRuntime:
             "novnc_port": self.novnc_port,
             "tunnel_port": self.tunnel_port,
             "has_access_token": bool(self.cfg.get("access_token") and self.cfg.get("access_token") != "0"),
-            "account_mode": "msa" if (self.cfg.get("access_token") and self.cfg.get("access_token") != "0") else "cracked",
+            "has_refresh_token": bool(ms_auth.clean_secret(str(self.cfg.get("refresh_token") or ""))),
+            "token_expires_at": int(self.cfg.get("token_expires_at") or 0),
+            "last_token_refresh_at": int(self.cfg.get("last_token_refresh_at") or 0),
+            "auth_source": str(
+                self.cfg.get("auth_source")
+                or ("refresh_token" if ms_auth.clean_secret(str(self.cfg.get("refresh_token") or "")) else (
+                    "ssid" if (self.cfg.get("access_token") and self.cfg.get("access_token") != "0") else "cracked"
+                ))
+            ),
+            "account_mode": "msa" if (
+                (self.cfg.get("access_token") and self.cfg.get("access_token") != "0")
+                or ms_auth.clean_secret(str(self.cfg.get("refresh_token") or ""))
+            ) else "cracked",
             "uuid": self.cfg.get("uuid", "00000000-0000-0000-0000-000000000000"),
             "max_fps": int(self.cfg.get("max_fps") or 40),
             "mc_fps": (st_json.get("fps") if isinstance(st_json, dict) and isinstance(st_json.get("fps"), (int, float)) else None),
@@ -725,6 +738,52 @@ class BotRuntime:
             args.extend(extra.split())
         return args
 
+    async def ensure_fresh_token(self, *, force: bool = False) -> dict[str, Any]:
+        """Auto-refreshes a 90-day Microsoft refresh_token into a fresh 24h Minecraft SSID when needed."""
+        rt = ms_auth.clean_secret(str(self.cfg.get("refresh_token") or ""))
+        if not rt:
+            return {"ok": True, "refreshed": False}
+        if not force and not ms_auth.needs_auto_refresh(self.cfg, self.session_status):
+            return {"ok": True, "refreshed": False}
+        res = await asyncio.to_thread(ms_auth.exchange_refresh_token, rt)
+        if not res.get("ok"):
+            self.session_status = {
+                "state": "invalid",
+                "http_status": int(res.get("http_status") or 401),
+                "error": str(res.get("error") or "Refresh token exchange failed."),
+                "checked_at": int(time.time()),
+            }
+            self.last_error = self.session_status["error"]
+            return {"ok": False, "refreshed": False, "error": self.last_error}
+        now_ts = int(time.time())
+        self.cfg["access_token"] = res["access_token"]
+        if res.get("refresh_token"):
+            self.cfg["refresh_token"] = res["refresh_token"]
+        self.cfg["token_expires_at"] = int(res.get("expires_at") or (now_ts + 86400))
+        self.cfg["last_token_refresh_at"] = now_ts
+        self.cfg["auth_source"] = str(self.cfg.get("auth_source") or "refresh_token")
+        if res.get("username"):
+            self.cfg["username"] = res["username"]
+        if res.get("uuid_dashed"):
+            self.cfg["uuid"] = res["uuid_dashed"]
+        self.session_status = {
+            "state": "valid",
+            "username": self.cfg.get("username", ""),
+            "uuid": self.cfg.get("uuid", ""),
+            "http_status": 200,
+            "checked_at": now_ts,
+            "expires_at": self.cfg["token_expires_at"],
+            "via_refresh_token": True,
+        }
+        self.last_error = ""
+        return {
+            "ok": True,
+            "refreshed": True,
+            "username": self.cfg.get("username", ""),
+            "uuid": self.cfg.get("uuid", ""),
+            "expires_at": self.cfg["token_expires_at"],
+        }
+
     async def _mc_watchdog_loop(self, env: dict[str, str]) -> None:
         meta_path = os.path.join(MC_BASE_DIR, "launch_meta.json")
         if not os.path.isfile(meta_path):
@@ -736,6 +795,10 @@ class BotRuntime:
 
         while self.running:
             _rotate_and_prune_logs(self.game_dir)
+            if ms_auth.needs_auto_refresh(self.cfg, self.session_status):
+                rf = await self.ensure_fresh_token(force=True)
+                if rf.get("refreshed"):
+                    print(f"[bot-manager] {self.bot_id}: Auto-refreshed 24h MC SSID via 90-day refresh token.", flush=True)
             username = str(self.cfg.get("username") or "FarmBot").strip()
             uuid_val = str(self.cfg.get("uuid") or "00000000-0000-0000-0000-000000000000").strip()
             token = clean_mc_token(str(self.cfg.get("access_token") or "0")) or "0"
@@ -744,6 +807,11 @@ class BotRuntime:
 
             if user_type == "msa":
                 prof = await asyncio.to_thread(fetch_mc_profile_from_token, token)
+                if not prof.get("ok") and prof.get("http_status") in (401, 403) and ms_auth.clean_secret(str(self.cfg.get("refresh_token") or "")):
+                    rf2 = await self.ensure_fresh_token(force=True)
+                    if rf2.get("ok") and rf2.get("refreshed"):
+                        token = clean_mc_token(str(self.cfg.get("access_token") or "0")) or "0"
+                        prof = await asyncio.to_thread(fetch_mc_profile_from_token, token)
                 if prof.get("ok"):
                     username = prof["username"]
                     uuid_val = prof["uuid_dashed"]
@@ -1067,15 +1135,40 @@ class BotManager:
 
     async def create_bot(self, data: dict[str, Any]) -> BotRuntime:
         acc_mode_pre = str(data.get("account_mode") or "").lower().strip()
+        raw_refresh_pre = "" if acc_mode_pre == "cracked" else ms_auth.clean_secret(str(data.get("refresh_token") or ""))
         raw_tok_pre = "0" if acc_mode_pre == "cracked" else clean_mc_token(str(data.get("access_token") or "0"))
+        token_expires_at = int(data.get("token_expires_at") or 0)
+        auth_source = str(data.get("auth_source") or "").strip()
         resolved_prof: dict[str, Any] | None = None
-        if acc_mode_pre != "cracked" and raw_tok_pre and raw_tok_pre != "0" and not data.get("_skip_mojang_check"):
+
+        if acc_mode_pre != "cracked" and raw_refresh_pre and (not raw_tok_pre or raw_tok_pre == "0" or not data.get("_skip_mojang_check")):
+            if not data.get("_skip_mojang_check"):
+                exch = await asyncio.to_thread(ms_auth.exchange_refresh_token, raw_refresh_pre)
+                if not exch.get("ok"):
+                    raise ValueError(exch.get("error") or "Microsoft refresh token rejected.")
+                raw_tok_pre = exch["access_token"]
+                raw_refresh_pre = exch.get("refresh_token") or raw_refresh_pre
+                token_expires_at = int(exch.get("expires_at") or (int(time.time()) + 86400))
+                auth_source = auth_source or "refresh_token"
+                resolved_prof = exch
+            else:
+                auth_source = auth_source or "refresh_token"
+                if not token_expires_at:
+                    token_expires_at = int(time.time()) + 86400
+        elif acc_mode_pre != "cracked" and raw_tok_pre and raw_tok_pre != "0" and not data.get("_skip_mojang_check"):
             resolved_prof = await asyncio.to_thread(fetch_mc_profile_from_token, raw_tok_pre)
             if resolved_prof.get("http_status") in (401, 403, 404):
                 raise ValueError(resolved_prof.get("error") or "SSID / Access Token rejected by Mojang.")
+            auth_source = auth_source or "ssid"
+            if not token_expires_at:
+                token_expires_at = int(time.time()) + 86400
+        elif acc_mode_pre == "cracked":
+            auth_source = "cracked"
+            token_expires_at = 0
+
         username = (resolved_prof["username"] if (resolved_prof and resolved_prof.get("ok")) else str(data.get("username") or "").strip())
         if not username:
-            raise ValueError("Username is required (or paste a valid MSA Access Token).")
+            raise ValueError("Username is required (or paste a valid Refresh Token / MSA Access Token).")
         base_id = _sanitize_id(data.get("id") or username)
         bid = base_id
         n = 2
@@ -1108,6 +1201,10 @@ class BotManager:
             "username": username,
             "uuid": raw_uuid,
             "access_token": raw_tok,
+            "refresh_token": raw_refresh_pre,
+            "token_expires_at": token_expires_at,
+            "last_token_refresh_at": int(time.time()) if (raw_refresh_pre or (raw_tok and raw_tok != "0")) else 0,
+            "auth_source": auth_source or ("refresh_token" if raw_refresh_pre else ("ssid" if raw_tok != "0" else "cracked")),
             "max_fps": int(data.get("max_fps") or 40),
             "render_distance": max(6, min(10, int(data.get("render_distance") or 8))),
             "resolution": "{}x{}".format(*parse_resolution(data.get("resolution"), rmode)),
@@ -1145,12 +1242,43 @@ class BotManager:
         acc_mode = str(data.get("account_mode") or "").lower().strip()
         if acc_mode == "cracked":
             bot.cfg["access_token"] = "0"
+            bot.cfg["refresh_token"] = ""
+            bot.cfg["token_expires_at"] = 0
+            bot.cfg["auth_source"] = "cracked"
             bot.cfg["uuid"] = "00000000-0000-0000-0000-000000000000"
             bot.session_status = {"state": "cracked", "checked_at": int(time.time())}
             bot.last_error = ""
         else:
+            new_rt = ms_auth.clean_secret(str(data.get("refresh_token") or ""))
             new_tok = clean_mc_token(str(data.get("access_token") or ""))
-            if new_tok and new_tok != "0":
+            if new_rt:
+                if not data.get("_skip_mojang_check"):
+                    exch = ms_auth.exchange_refresh_token(new_rt)
+                    if not exch.get("ok"):
+                        raise ValueError(exch.get("error") or "Microsoft refresh token rejected.")
+                    now_ts = int(time.time())
+                    bot.cfg["access_token"] = exch["access_token"]
+                    bot.cfg["refresh_token"] = exch.get("refresh_token") or new_rt
+                    bot.cfg["token_expires_at"] = int(exch.get("expires_at") or (now_ts + 86400))
+                    bot.cfg["last_token_refresh_at"] = now_ts
+                    bot.cfg["auth_source"] = str(data.get("auth_source") or "refresh_token")
+                    bot.cfg["username"] = exch["username"]
+                    bot.cfg["uuid"] = exch["uuid_dashed"]
+                    bot.session_status = {
+                        "state": "valid", "username": exch["username"], "uuid": exch["uuid_dashed"],
+                        "http_status": 200, "checked_at": now_ts, "expires_at": bot.cfg["token_expires_at"],
+                        "via_refresh_token": True,
+                    }
+                    bot.last_error = ""
+                else:
+                    bot.cfg["refresh_token"] = new_rt
+                    if new_tok and new_tok != "0":
+                        bot.cfg["access_token"] = new_tok
+                    bot.cfg["token_expires_at"] = int(data.get("token_expires_at") or (int(time.time()) + 86400))
+                    bot.cfg["auth_source"] = str(data.get("auth_source") or "refresh_token")
+                    if data.get("uuid"):
+                        bot.cfg["uuid"] = format_uuid_dashed(str(data["uuid"]))
+            elif new_tok and new_tok != "0":
                 if not data.get("_skip_mojang_check"):
                     prof = fetch_mc_profile_from_token(new_tok)
                     if prof.get("http_status") in (401, 403, 404):
@@ -1164,6 +1292,9 @@ class BotManager:
                         }
                         bot.last_error = ""
                 bot.cfg["access_token"] = new_tok
+                bot.cfg["token_expires_at"] = int(data.get("token_expires_at") or (int(time.time()) + 86400))
+                bot.cfg["last_token_refresh_at"] = int(time.time())
+                bot.cfg["auth_source"] = str(data.get("auth_source") or "ssid")
             elif data.get("uuid") is not None and str(data.get("uuid")).strip():
                 bot.cfg["uuid"] = format_uuid_dashed(str(data["uuid"]).strip())
 
@@ -1621,6 +1752,32 @@ class BotManager:
                 if stop_processes:
                     await self.bots[bid].stop()
         return {"ok": True, "action": "stop", "stop_processes": stop_processes, "pair": self.build_pair_summary(pair_id)}
+
+    async def refresh_bot_token(self, bot_id: str, *, force: bool = True, restart_if_invalid: bool = True) -> dict[str, Any]:
+        bot = self.get_bot(bot_id)
+        was_invalid = (bot.session_status or {}).get("state") == "invalid"
+        res = await bot.ensure_fresh_token(force=force)
+        if res.get("refreshed"):
+            self._save_bots_json()
+            if restart_if_invalid and was_invalid and bot.running:
+                await bot.restart_mc()
+        return {**res, "bot": bot.public_summary(self.watchdog)}
+
+    async def auto_refresh_expiring_tokens(self) -> int:
+        """Silently refreshes any bot with a 90-day refresh token whose 24h SSID is within 2h of expiry."""
+        refreshed = 0
+        for bid, bot in list(self.bots.items()):
+            if not ms_auth.needs_auto_refresh(bot.cfg, bot.session_status):
+                continue
+            was_invalid = (bot.session_status or {}).get("state") == "invalid"
+            res = await bot.ensure_fresh_token(force=True)
+            if res.get("refreshed"):
+                refreshed += 1
+                self._save_bots_json()
+                print(f"[bot-manager] Auto-refreshed 90-day token for {bot.username} ({bid})", flush=True)
+                if was_invalid and bot.running:
+                    await bot.restart_mc()
+        return refreshed
 
     async def stop_all(self) -> None:
         for b in list(self.bots.values()):

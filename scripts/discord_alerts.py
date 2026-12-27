@@ -18,7 +18,7 @@ import json
 import os
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable
 
 DEFAULT_DISCORD_WEBHOOK_URL = (
@@ -39,6 +39,7 @@ class _BotAlertTrack:
     last_fatal_sig: str = ""
     last_fatal_sent_ts: float = 0.0
     was_active_in_pair: bool = False
+    seen_confirm_buy_ids: set[str] = field(default_factory=set)
 
 
 def _config_path(storage_root: str) -> str:
@@ -313,6 +314,43 @@ class DiscordAlertMonitor:
                 )
             elif not fatal_sig:
                 tr.last_fatal_sig = ""
+
+            # 3b. Expensive /shop Vanilla Cancel/Confirm Buy Alert (immediate, deduplicated by event ID!)
+            confirm_events = st.get("confirm_buy_events") or []
+            if isinstance(confirm_events, list):
+                for ev in confirm_events:
+                    if not isinstance(ev, dict):
+                        continue
+                    eid = str(ev.get("id") or "").strip()
+                    if not eid or eid in tr.seen_confirm_buy_ids:
+                        continue
+                    tr.seen_confirm_buy_ids.add(eid)
+                    if len(tr.seen_confirm_buy_ids) > 64:
+                        tr.seen_confirm_buy_ids = set(list(tr.seen_confirm_buy_ids)[-32:])
+                    item_name = str(ev.get("item") or "Unknown Item").strip()
+                    qty = int(ev.get("qty") or 64)
+                    cost_val = int(ev.get("cost") or -1)
+                    src = str(ev.get("source") or "dialog")
+                    cost_str = f"${cost_val:,}" if cost_val > 0 else "server-listed price"
+                    self._emit(
+                        cfg,
+                        event_kind="CONFIRM_BUY",
+                        bot_name=bot.username,
+                        pair_name=pname,
+                        role_label=rlabel,
+                        title=f"Expensive /shop Confirm Buy: {bot.username}",
+                        description=(
+                            f"No other option available — buying **{qty}x {item_name}** "
+                            f"for **{cost_str}** (confirmed vanilla Cancel/Confirm menu)."
+                        ),
+                        color=0xA855F7,
+                        extra_fields=[
+                            {"name": "Item", "value": f"{qty}x {item_name}", "inline": True},
+                            {"name": "Amount", "value": cost_str, "inline": True},
+                            {"name": "Menu", "value": src, "inline": True},
+                        ],
+                        now_ts=ts,
+                    )
 
             # 4. 10-Minute Continuous Stopped / Stalled Monitor
             # Track whenever a bot is supposed to be working (pair active OR bot enabled/in-prep, NOT COMPLETE)

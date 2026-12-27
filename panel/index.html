@@ -6,174 +6,838 @@
 <title>BUILDER — Farm Fleet Control</title>
 <style>
 :root {
-  --bg: #0b0e14;
-  --panel: #111622;
-  --card: #151c2c;
-  --card-2: #1a2235;
-  --border: #243047;
-  --text: #e6edf7;
-  --muted: #8b9bb4;
-  --accent: #3b82f6;
-  --accent-h: #2563eb;
+  --bg: #050811;
+  --bg-2: #090e1c;
+  --glass: linear-gradient(155deg, rgba(24, 35, 58, 0.72), rgba(11, 17, 30, 0.64));
+  --glass-strong: linear-gradient(155deg, rgba(28, 41, 68, 0.84), rgba(12, 18, 32, 0.80));
+  --glass-soft: rgba(255, 255, 255, 0.045);
+  --glass-hover: rgba(255, 255, 255, 0.085);
+  --specular: rgba(255, 255, 255, 0.14);
+  --border: rgba(148, 184, 255, 0.16);
+  --border-hi: rgba(148, 210, 255, 0.34);
+  --text: #eef4ff;
+  --muted: #93a6c6;
+  --accent: #38bdf8;
+  --accent-2: #6366f1;
+  --diamond: #22d3ee;
+  --emerald: #10b981;
+  --emerald-hi: #34d399;
   --green: #10b981;
-  --green-bg: rgba(16,185,129,0.14);
+  --green-bg: rgba(16, 185, 129, 0.16);
   --amber: #f59e0b;
-  --amber-bg: rgba(245,158,11,0.14);
-  --red: #ef4444;
-  --red-bg: rgba(239,68,68,0.14);
-  --blue-bg: rgba(59,130,246,0.15);
-  --radius: 12px;
-  --font: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  --amber-bg: rgba(245, 158, 11, 0.16);
+  --red: #f43f5e;
+  --red-bg: rgba(244, 63, 94, 0.16);
+  --blue-bg: rgba(56, 189, 248, 0.16);
+  --purple: #a855f7;
+  --purple-bg: rgba(168, 85, 247, 0.16);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --font: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 14px; min-height: 100vh; }
-a { color: var(--accent); text-decoration: none; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--accent); text-decoration: none; transition: color 0.18s var(--ease); }
+a:hover { color: #7dd3fc; }
+
+/* Animated Liquid-Glass Ambient Background */
+.ambient-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgba(16, 185, 129, 0.15), transparent 60%),
+    radial-gradient(1000px 650px at 88% 8%, rgba(56, 189, 248, 0.16), transparent 62%),
+    radial-gradient(900px 600px at 52% 105%, rgba(99, 102, 241, 0.14), transparent 60%),
+    linear-gradient(180deg, #050811 0%, #070c18 55%, #050811 100%);
+}
+.ambient-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(85px);
+  opacity: 0.42;
+  will-change: transform;
+}
+.orb-1 {
+  width: 440px; height: 440px;
+  top: -120px; left: -90px;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.42), transparent 70%);
+  animation: driftOrb1 22s ease-in-out infinite alternate;
+}
+.orb-2 {
+  width: 520px; height: 520px;
+  top: 10%; right: -140px;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.36), transparent 70%);
+  animation: driftOrb2 26s ease-in-out infinite alternate;
+}
+.orb-3 {
+  width: 420px; height: 420px;
+  bottom: -140px; left: 36%;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.34), transparent 70%);
+  animation: driftOrb3 28s ease-in-out infinite alternate;
+}
+.ambient-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(148, 184, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 184, 255, 0.03) 1px, transparent 1px);
+  background-size: 44px 44px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 30%, transparent 100%);
+}
+
+@keyframes driftOrb1 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(70px, 45px, 0) scale(1.12); } }
+@keyframes driftOrb2 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-65px, 55px, 0) scale(1.08); } }
+@keyframes driftOrb3 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(40px, -50px, 0) scale(1.15); } }
+@keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes floatPickaxe { 0%, 100% { transform: translateY(0px) rotate(-6deg); } 50% { transform: translateY(-10px) rotate(-1deg); } }
+@keyframes sheenSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(220%); } }
+@keyframes pulseRing { 0%, 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.28); } 50% { box-shadow: 0 0 0 10px rgba(34, 211, 238, 0); } }
+
+#authView, #appView, .modal-bg, .toast { position: relative; z-index: 2; }
+
+/* Inline Minecraft SVG Icons */
+.mc-ico { display: inline-block; vertical-align: middle; flex-shrink: 0; }
+
+/* Controls & Inputs */
 button, input, select { font-family: inherit; font-size: 13px; }
-button { cursor: pointer; border: 1px solid var(--border); background: var(--card-2); color: var(--text); border-radius: 8px; padding: 8px 14px; font-weight: 600; transition: background 0.15s, border-color 0.15s; }
-button:hover { background: #222d44; border-color: #364769; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.primary:hover { background: var(--accent-h); }
-button.start-btn { background: var(--green); border-color: var(--green); color: #04130d; font-weight: 700; padding: 10px 18px; }
-button.start-btn:hover { background: #0ea271; }
-button.stop-btn { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; padding: 10px 18px; }
-button.stop-btn:hover { background: #dc2626; }
-button.ghost { background: transparent; border-color: var(--border); color: var(--muted); }
-button.ghost:hover { color: var(--text); }
-button.sm { padding: 5px 10px; font-size: 12px; }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
-input, select { width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border); background: #0d121c; color: var(--text); outline: none; }
-input:focus, select:focus { border-color: var(--accent); }
-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+button {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03));
+  color: var(--text);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  font-weight: 600;
+  backdrop-filter: blur(12px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform 0.16s var(--ease), background 0.18s var(--ease), border-color 0.18s var(--ease), box-shadow 0.2s var(--ease);
+}
+button:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055));
+  border-color: var(--border-hi);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 20px rgba(0, 0, 0, 0.26);
+}
+button:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+button.primary {
+  background: linear-gradient(135deg, #0ea5e9, #3b82f6 55%, #6366f1);
+  border-color: rgba(125, 211, 252, 0.45);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 6px 18px rgba(14, 165, 233, 0.28);
+}
+button.primary:hover:not(:disabled) {
+  background: linear-gradient(135deg, #38bdf8, #2563eb 55%, #4f46e5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 10px 24px rgba(56, 189, 248, 0.36);
+}
+button.start-btn {
+  background: linear-gradient(135deg, #10b981, #059669);
+  border-color: rgba(110, 231, 183, 0.55);
+  color: #02140d;
+  font-weight: 800;
+  padding: 9px 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 22px rgba(16, 185, 129, 0.32);
+}
+button.start-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #34d399, #10b981);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 10px 26px rgba(16, 185, 129, 0.42);
+}
+button.stop-btn {
+  background: linear-gradient(135deg, #f43f5e, #dc2626);
+  border-color: rgba(253, 164, 175, 0.45);
+  color: #fff;
+  font-weight: 700;
+  padding: 9px 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px rgba(244, 63, 94, 0.28);
+}
+button.stop-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #fb7185, #e11d48);
+}
+button.ghost {
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(148, 184, 255, 0.16);
+  color: var(--muted);
+  box-shadow: none;
+}
+button.ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+button.ms-btn {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(16, 185, 129, 0.22));
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #e0f2fe;
+}
+button.sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+button.xs { padding: 3px 8px; font-size: 11px; border-radius: 7px; }
+button:disabled { opacity: 0.42; cursor: not-allowed; }
+
+input, select {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(148, 184, 255, 0.18);
+  background: rgba(5, 9, 18, 0.72);
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s var(--ease);
+}
+input:focus, select:focus {
+  border-color: var(--accent);
+  background: rgba(7, 12, 24, 0.92);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+}
+select option { background: #0c1322; color: var(--text); }
+label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+
+/* Glass Panel Base */
+.glass-panel {
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--border);
+  box-shadow:
+    inset 0 1px 0 var(--specular),
+    0 18px 44px rgba(0, 0, 0, 0.36);
+}
 
 /* Auth Gate */
-.auth-wrap { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
-.auth-box { width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 28px; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }
-.auth-box h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: 0.4px; }
-.auth-box p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+.auth-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+}
+.auth-box {
+  width: 100%;
+  max-width: 420px;
+  border-radius: 22px;
+  padding: 32px 28px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(148, 197, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 28px 70px rgba(0, 0, 0, 0.55);
+  animation: fadeSlideUp 0.45s var(--ease);
+}
+.auth-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.auth-box h1 { margin: 0; font-size: 20px; letter-spacing: 0.4px; font-weight: 800; }
+.auth-box p { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .field { margin-bottom: 14px; }
-.err { color: var(--red); font-size: 12px; margin-top: 8px; min-height: 16px; }
-.ok-msg { color: var(--green); font-size: 12px; margin-top: 8px; }
+.err { color: #fda4af; font-size: 12px; margin-top: 8px; min-height: 16px; }
+.ok-msg { color: #6ee7b7; font-size: 12px; margin-top: 8px; }
 
-/* Topbar */
-.topbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 22px; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: 0.6px; font-size: 15px; }
-.brand-mark { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg,#3b82f6,#10b981); display: grid; place-items: center; color: #06121c; font-weight: 900; }
-.tabs { display: flex; gap: 6px; }
-.tab-btn { background: transparent; border-color: transparent; color: var(--muted); padding: 7px 14px; }
-.tab-btn.active { background: var(--card-2); border-color: var(--border); color: var(--text); }
+/* Liquid-Glass Topbar */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 24px;
+  background: rgba(8, 13, 25, 0.72);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 1px solid rgba(148, 197, 255, 0.14);
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04), 0 8px 30px rgba(0, 0, 0, 0.28);
+  position: sticky;
+  top: 0;
+  z-index: 25;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-weight: 800;
+  letter-spacing: 0.8px;
+  font-size: 15px;
+}
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.28), rgba(56, 189, 248, 0.28));
+  border: 1px solid rgba(110, 231, 183, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px rgba(16, 185, 129, 0.22);
+  display: grid;
+  place-items: center;
+}
+.brand-sub {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  color: var(--muted);
+  text-transform: uppercase;
+  display: block;
+  margin-top: -2px;
+}
+
+/* Segmented Liquid-Glass Tab Pill */
+.tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(5, 9, 18, 0.62);
+  border: 1px solid rgba(148, 184, 255, 0.16);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.tab-btn {
+  position: relative;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  padding: 7px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.tab-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.05);
+  border-color: transparent;
+  transform: none;
+  box-shadow: none;
+}
+.tab-btn.active {
+  color: #fff;
+  background: linear-gradient(145deg, rgba(56, 189, 248, 0.26), rgba(16, 185, 129, 0.22));
+  border-color: rgba(125, 211, 252, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 16px rgba(14, 165, 233, 0.22);
+}
+.tab-pill-soon {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(34, 211, 238, 0.18);
+  color: #67e8f9;
+  border: 1px solid rgba(34, 211, 238, 0.32);
+}
+
 .top-right { display: flex; align-items: center; gap: 10px; }
-.role-pill { font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; background: var(--blue-bg); color: #93c5fd; border: 1px solid rgba(59,130,246,0.3); }
-.role-pill.admin { background: var(--amber-bg); color: #fcd34d; border-color: rgba(245,158,11,0.35); }
+.role-pill {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--blue-bg);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+}
+.role-pill.admin {
+  background: var(--amber-bg);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.4);
+}
 
-/* Container & KPIs */
-.wrap { max-width: 1280px; margin: 0 auto; padding: 22px; }
-.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; margin-bottom: 22px; }
-.kpi { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; }
-.kpi-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }
-.kpi-val { font-size: 22px; font-weight: 800; margin-top: 4px; }
-.kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+/* Main Workspace Container */
+.wrap { max-width: 1320px; margin: 0 auto; padding: 24px; }
+.view-pane { animation: fadeSlideUp 0.32s var(--ease); }
+
+/* KPI Strip */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.kpi {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  padding: 15px 17px;
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 1px 0 var(--specular), 0 12px 30px rgba(0, 0, 0, 0.25);
+  transition: transform 0.22s var(--ease), border-color 0.22s var(--ease);
+}
+.kpi:hover { transform: translateY(-2px); border-color: var(--border-hi); }
+.kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kpi-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); font-weight: 700; }
+.kpi-val { font-size: 24px; font-weight: 800; margin-top: 6px; letter-spacing: -0.3px; }
+.kpi-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
 
 /* Section Header */
-.sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px; flex-wrap: wrap; }
-.sec-head h2 { margin: 0; font-size: 17px; }
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sec-head h2 { margin: 0; font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 9px; }
 
-/* Pair Cards */
-.pair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(460px, 1fr)); gap: 16px; }
-.pair-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
-.pair-card.alert { border-color: rgba(239,68,68,0.65); }
+/* Farm Pair Cards */
+.pair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(510px, 1fr)); gap: 18px; }
+.pair-card {
+  position: relative;
+  background: var(--glass);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: inset 0 1px 0 var(--specular), 0 16px 40px rgba(0, 0, 0, 0.34);
+  transition: transform 0.24s var(--ease), border-color 0.24s var(--ease), box-shadow 0.24s var(--ease);
+}
+.pair-card:hover {
+  border-color: var(--border-hi);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 22px 48px rgba(0, 0, 0, 0.42);
+}
+.pair-card.alert {
+  border-color: rgba(244, 63, 94, 0.65);
+  box-shadow: inset 0 1px 0 rgba(253, 164, 175, 0.24), 0 18px 44px rgba(244, 63, 94, 0.14);
+}
 .pair-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.pair-title { font-size: 16px; font-weight: 700; }
-.pair-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.pair-title { font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.pair-meta { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
 
-/* Watchdog Badges (clean semantic pills, zero blinking LEDs) */
-.badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.4px; white-space: nowrap; }
-.badge.neutral { background: rgba(139,155,180,0.14); color: #cbd5e1; border: 1px solid rgba(139,155,180,0.28); }
-.badge.info { background: var(--blue-bg); color: #93c5fd; border: 1px solid rgba(59,130,246,0.35); }
-.badge.green { background: var(--green-bg); color: #6ee7b7; border: 1px solid rgba(16,185,129,0.35); }
-.badge.red { background: var(--red-bg); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
+/* Step Guide Ribbon */
+.step-ribbon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 7px 11px;
+  border-radius: 11px;
+  background: rgba(5, 10, 20, 0.48);
+  border: 1px solid rgba(148, 184, 255, 0.12);
+  font-size: 11px;
+  color: var(--muted);
+}
+.step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-weight: 600;
+}
+.step-chip.done { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); }
+.step-chip.cur { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.42); background: rgba(56, 189, 248, 0.14); }
+.step-arrow { opacity: 0.45; }
 
-.alert-banner { background: var(--red-bg); border: 1px solid rgba(239,68,68,0.45); color: #fecaca; border-radius: 8px; padding: 9px 12px; font-size: 12px; font-weight: 600; }
-.info-strip { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+/* Semantic Watchdog Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  white-space: nowrap;
+}
+.badge.neutral { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); }
+.badge.info { background: var(--blue-bg); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.36); }
+.badge.green, .badge.ok { background: var(--green-bg); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.38); }
+.badge.warn { background: var(--amber-bg); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.38); }
+.badge.red, .badge.danger { background: var(--red-bg); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.45); }
+.badge.purple { background: var(--purple-bg); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.38); }
+
+.alert-banner {
+  background: rgba(244, 63, 94, 0.15);
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  color: #fecdd3;
+  border-radius: 12px;
+  padding: 10px 13px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.info-strip {
+  background: rgba(8, 14, 26, 0.56);
+  border: 1px solid rgba(148, 184, 255, 0.14);
+  border-radius: 11px;
+  padding: 9px 12px;
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 .info-strip strong { color: var(--text); }
 
-/* Progress Bar */
+/* Liquid Progress Bar */
 .prog-wrap { display: flex; flex-direction: column; gap: 6px; }
-.prog-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
-.prog-track { height: 8px; background: #0d121c; border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
-.prog-bar { height: 100%; background: linear-gradient(90deg, #3b82f6, #10b981); transition: width 0.3s ease; }
+.prog-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 600; }
+.prog-track {
+  position: relative;
+  height: 10px;
+  background: rgba(5, 9, 18, 0.78);
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 184, 255, 0.18);
+}
+.prog-bar {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0ea5e9, #22d3ee, #10b981);
+  transition: width 0.45s var(--ease);
+  overflow: hidden;
+}
+.prog-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
+  animation: sheenSlide 2.6s ease-in-out infinite;
+}
 
 /* Bot Pair Slots */
-.bot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.bot-mini { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-.bot-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 4px; }
-.bot-mini-name { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.role-tag { font-size: 10px; text-transform: uppercase; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: #222d44; color: #93c5fd; }
-.role-tag.worker { color: #a7f3d0; }
-.bot-mini-sub { font-size: 11px; color: var(--muted); line-height: 1.45; }
-
-.pair-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 4px; border-top: 1px solid var(--border); }
-.pair-actions-left { display: flex; gap: 8px; flex-wrap: wrap; }
-
-/* Modals */
-.modal-bg { position: fixed; inset: 0; background: rgba(4,6,11,0.75); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
-.modal-bg.open { display: flex; }
-.modal { width: 100%; max-width: 680px; max-height: 90vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 22px; }
-.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.modal-head h3 { margin: 0; font-size: 16px; }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.subbox { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
-.subbox h4 { margin: 0 0 10px; font-size: 13px; color: #93c5fd; }
-.inline-row { display: flex; gap: 8px; align-items: center; }
-.check-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(36,48,71,0.55); }
-.check-row:last-child { border-bottom: none; }
-.check-row input[type=checkbox] { width: 18px; height: 18px; }
-
-/* Admin Table & Logs */
-.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-.tbl th, .tbl td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
-.tbl th { color: var(--muted); font-size: 11px; text-transform: uppercase; }
-.logbox { background: #070a10; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: var(--mono); font-size: 12px; height: 320px; overflow: auto; white-space: pre-wrap; color: #cbd5e1; }
-.empty-state { background: var(--panel); border: 1px dashed var(--border); border-radius: 14px; padding: 38px 24px; text-align: center; color: var(--muted); }
-.toast { position: fixed; right: 20px; bottom: 20px; background: var(--card-2); border: 1px solid var(--border); color: var(--text); padding: 10px 16px; border-radius: 10px; font-size: 13px; display: none; z-index: 90; box-shadow: 0 12px 30px rgba(0,0,0,0.4); }
-.toast.show { display: block; }
-.hidden { display: none !important; }
-@media (max-width: 820px) {
-  .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-  .pair-grid, .grid-2, .bot-row { grid-template-columns: 1fr; }
+.bot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.bot-mini {
+  background: rgba(7, 12, 24, 0.58);
+  border: 1px solid rgba(148, 184, 255, 0.14);
+  border-radius: 13px;
+  padding: 12px 13px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  transition: border-color 0.2s var(--ease);
 }
-.lag-banner{margin:0 0 14px;padding:12px 16px;border-radius:12px;border:1px solid var(--border);font-size:13px;line-height:1.5;display:none}
-.lag-banner.show{display:block}
-.lag-banner.warning{background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.5);color:#fbbf24}
-.lag-banner.critical{background:rgba(239,68,68,.14);border-color:rgba(239,68,68,.6);color:#fca5a5}
-.lag-banner strong{color:inherit}
-.meter{height:8px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden;min-width:70px}
-.meter>div{height:100%;border-radius:6px;background:var(--green);transition:width .4s}
-.meter.warn>div{background:#f59e0b}
-.meter.danger>div{background:#ef4444}
-.mcell{display:flex;flex-direction:column;gap:3px;font-size:12px}
-tr.row-risk td{background:rgba(239,68,68,.08)}
-tr.row-lag td{background:rgba(245,158,11,.07)}
-tr.row-susp td{opacity:.65}
-.screen-wrap{position:relative;display:inline-block;width:100%}
-.fps-hud{position:absolute;top:10px;left:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none;z-index:5}
-.fps-pill{background:rgba(5,7,12,.82);backdrop-filter:blur(4px);border:1px solid rgba(148,163,184,.28);color:#e2e8f0;font-family:var(--mono);font-size:11px;font-weight:600;padding:3px 8px;border-radius:6px}
-.fps-pill.ok{border-color:rgba(34,197,94,.55);color:#86efac}
-.fps-pill.warn{border-color:rgba(245,158,11,.55);color:#fde68a}
+.bot-mini:hover { border-color: rgba(148, 210, 255, 0.28); }
+.bot-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+.bot-mini-name { font-weight: 800; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-tag {
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.28);
+}
+.role-tag.worker {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.28);
+}
+.bot-mini-sub { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.tok-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  margin-top: 4px;
+}
+.tok-pill.auto { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); }
+.tok-pill.ssid { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.28); }
+.tok-pill.bad { background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); }
+.tok-pill.off { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.22); }
+
+.pair-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 184, 255, 0.12);
+  flex-wrap: wrap;
+}
+.pair-actions-left { display: flex; gap: 7px; flex-wrap: wrap; }
+
+/* DIGGER — Coming Soon Workspace (In-Dashboard Liquid Glass Theme) */
+.digger-stage {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  padding: 36px 32px;
+  background: var(--glass);
+  backdrop-filter: blur(26px) saturate(175%);
+  -webkit-backdrop-filter: blur(26px) saturate(175%);
+  border: 1px solid rgba(34, 211, 238, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.digger-stage::before {
+  content: '';
+  position: absolute;
+  inset: -40% -20% auto auto;
+  width: 440px;
+  height: 440px;
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.22), transparent 68%);
+  pointer-events: none;
+}
+.digger-head {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 28px;
+  align-items: center;
+  margin-bottom: 28px;
+}
+.digger-emblem {
+  width: 118px;
+  height: 118px;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, rgba(34, 211, 238, 0.2), rgba(99, 102, 241, 0.18));
+  border: 1px solid rgba(103, 232, 249, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 16px 36px rgba(34, 211, 238, 0.18);
+  animation: pulseRing 3.6s ease-in-out infinite;
+}
+.digger-emblem svg { animation: floatPickaxe 3.8s ease-in-out infinite; }
+.digger-title { margin: 8px 0 8px; font-size: 26px; font-weight: 900; letter-spacing: -0.4px; }
+.digger-desc { margin: 0; color: var(--muted); max-width: 660px; line-height: 1.6; font-size: 14px; }
+.digger-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.digger-card {
+  background: rgba(6, 11, 22, 0.56);
+  border: 1px solid rgba(148, 184, 255, 0.15);
+  border-radius: 15px;
+  padding: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.22s var(--ease), border-color 0.22s var(--ease);
+}
+.digger-card:hover { transform: translateY(-3px); border-color: rgba(34, 211, 238, 0.42); }
+.digger-card h4 { margin: 10px 0 6px; font-size: 14px; font-weight: 800; color: var(--text); }
+.digger-card p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+
+/* Modals (Smooth Liquid Blur Transition) */
+.modal-bg {
+  position: fixed;
+  inset: 0;
+  background: rgba(3, 6, 14, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 60;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s var(--ease);
+}
+.modal-bg.open { opacity: 1; pointer-events: auto; }
+.modal {
+  width: 100%;
+  max-width: 720px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--glass-strong);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(148, 197, 255, 0.22);
+  border-radius: 20px;
+  padding: 24px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 30px 75px rgba(0, 0, 0, 0.6);
+  transform: scale(0.95) translateY(10px);
+  transition: transform 0.26s var(--ease);
+}
+.modal-bg.open .modal { transform: scale(1) translateY(0); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
+.modal-head h3 { margin: 0; font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.subbox {
+  background: rgba(7, 12, 24, 0.56);
+  border: 1px solid rgba(148, 184, 255, 0.15);
+  border-radius: 14px;
+  padding: 15px 16px;
+  margin-bottom: 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+.subbox h4 { margin: 0 0 10px; font-size: 13.5px; font-weight: 800; color: #7dd3fc; display: flex; align-items: center; gap: 7px; }
+.inline-row { display: flex; gap: 8px; align-items: center; }
+.check-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(148, 184, 255, 0.1); }
+.check-row:last-child { border-bottom: none; }
+.check-row input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+
+/* Device Code Box */
+.device-box {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(14, 165, 233, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.device-code-val {
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #e0f2fe;
+}
+
+/* Admin Tables & Logs */
+.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th, .tbl td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(148, 184, 255, 0.12); }
+.tbl th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+.logbox {
+  background: rgba(4, 7, 14, 0.84);
+  border: 1px solid rgba(148, 184, 255, 0.16);
+  border-radius: 12px;
+  padding: 12px;
+  font-family: var(--mono);
+  font-size: 12px;
+  height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  color: #cbd5e1;
+}
+.empty-state {
+  background: var(--glass);
+  backdrop-filter: blur(22px);
+  border: 1px dashed rgba(148, 184, 255, 0.28);
+  border-radius: 18px;
+  padding: 44px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.toast {
+  position: fixed;
+  right: 22px;
+  bottom: 22px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(22px) saturate(175%);
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  color: var(--text);
+  padding: 11px 16px;
+  border-radius: 13px;
+  font-size: 13px;
+  font-weight: 600;
+  z-index: 95;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 16px 38px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transform: translateY(12px);
+  pointer-events: none;
+  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.hidden { display: none !important; }
+
+/* Telemetry & Lag Banner (Admin Only) */
+.lag-banner { margin: 0 0 16px; padding: 13px 16px; border-radius: 14px; border: 1px solid var(--border); font-size: 13px; line-height: 1.5; display: none; backdrop-filter: blur(18px); }
+.lag-banner.show { display: block; }
+.lag-banner.warning { background: rgba(245, 158, 11, 0.13); border-color: rgba(245, 158, 11, 0.48); color: #fde68a; }
+.lag-banner.critical { background: rgba(244, 63, 94, 0.15); border-color: rgba(244, 63, 94, 0.58); color: #fecdd3; }
+.lag-banner strong { color: inherit; }
+.meter { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; min-width: 70px; }
+.meter > div { height: 100%; border-radius: 999px; background: var(--green); transition: width 0.4s var(--ease); }
+.meter.warn > div { background: #f59e0b; }
+.meter.danger > div { background: #f43f5e; }
+.mcell { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+tr.row-risk td { background: rgba(244, 63, 94, 0.08); }
+tr.row-lag td { background: rgba(245, 158, 11, 0.07); }
+tr.row-susp td { opacity: 0.65; }
+
+/* Live Visual Screen HUD */
+.screen-wrap { position: relative; display: inline-block; width: 100%; }
+.fps-hud { position: absolute; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; z-index: 5; }
+.fps-pill {
+  background: rgba(5, 9, 18, 0.78);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(148, 184, 255, 0.28);
+  color: #e2e8f0;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+.fps-pill.ok { border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
+.fps-pill.warn { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+
+@media (max-width: 960px) {
+  .kpi-grid, .digger-grid { grid-template-columns: repeat(2, 1fr); }
+  .digger-head { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .topbar { flex-wrap: wrap; padding: 10px 14px; }
+  .wrap { padding: 14px; }
+  .pair-grid, .grid-2, .bot-row, .digger-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
 </style>
 </head>
 <body>
 
+<div class="ambient-canvas" aria-hidden="true">
+  <div class="ambient-orb orb-1"></div>
+  <div class="ambient-orb orb-2"></div>
+  <div class="ambient-orb orb-3"></div>
+  <div class="ambient-grid"></div>
+</div>
+
 <!-- ==================== LOGIN VIEW ==================== -->
 <div id="authView" class="auth-wrap">
   <div class="auth-box">
-    <h1 id="authBrandTitle" style="cursor:default;user-select:none">BUILDER Fleet Control</h1>
-    <p id="authSubtitle">Sign in with your access key to manage your Farm Pairs.</p>
+    <div class="auth-head" id="authBrandTitle" style="cursor:default;user-select:none">
+      <div class="brand-mark">
+        <svg class="mc-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="14" height="14" rx="2" fill="#8B5A2B" stroke="#D9A066" stroke-width="1"/>
+          <rect x="2" y="2" width="12" height="4" fill="#B87A3D"/>
+          <rect x="3" y="3" width="2" height="2" fill="#5C3A1E"/>
+          <rect x="7" y="3" width="2" height="2" fill="#5C3A1E"/>
+          <rect x="11" y="3" width="2" height="2" fill="#5C3A1E"/>
+          <rect x="3" y="8" width="4" height="5" fill="#6E4623"/>
+          <rect x="9" y="8" width="4" height="5" fill="#6E4623"/>
+          <rect x="4" y="9" width="2" height="1" fill="#38BDF8"/>
+          <rect x="10" y="9" width="2" height="1" fill="#10B981"/>
+        </svg>
+      </div>
+      <div>
+        <h1>BUILDER Fleet Control</h1>
+        <span class="brand-sub">Automated Minecraft Fleet</span>
+      </div>
+    </div>
+    <p id="authSubtitle">Sign in with your access key to manage your Farm Groups.</p>
 
     <div id="clientLoginForm">
       <div class="field">
         <label>Access Key</label>
-        <input id="clientPw" type="password" placeholder="Enter panel password" autocomplete="current-password" />
+        <input id="clientPw" type="password" placeholder="Enter panel password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doClientLogin()" />
       </div>
       <button class="primary" style="width:100%" onclick="doClientLogin()">Sign In</button>
     </div>
@@ -185,7 +849,7 @@ tr.row-susp td{opacity:.65}
       </div>
       <div class="field">
         <label>Admin Password</label>
-        <input id="adminPw" type="password" placeholder="Admin password" />
+        <input id="adminPw" type="password" placeholder="Admin password" onkeydown="if(event.key==='Enter')doAdminLogin()" />
       </div>
       <button class="primary" style="width:100%" onclick="doAdminLogin()">Admin Sign In</button>
       <button class="ghost" style="width:100%;margin-top:8px" onclick="toggleAdminLogin(false)">Back to Access Key</button>
@@ -199,13 +863,58 @@ tr.row-susp td{opacity:.65}
 <div id="appView" class="hidden">
   <div class="topbar">
     <div class="brand" id="topBrandTitle" style="cursor:default;user-select:none">
-      <div class="brand-mark">B</div>
-      <span>BUILDER</span>
+      <div class="brand-mark">
+        <svg class="mc-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="14" height="14" rx="2" fill="#8B5A2B" stroke="#D9A066" stroke-width="1"/>
+          <rect x="2" y="2" width="12" height="4" fill="#B87A3D"/>
+          <rect x="3" y="3" width="2" height="2" fill="#5C3A1E"/>
+          <rect x="7" y="3" width="2" height="2" fill="#5C3A1E"/>
+          <rect x="11" y="3" width="2" height="2" fill="#5C3A1E"/>
+          <rect x="3" y="8" width="4" height="5" fill="#6E4623"/>
+          <rect x="9" y="8" width="4" height="5" fill="#6E4623"/>
+          <rect x="4" y="9" width="2" height="1" fill="#38BDF8"/>
+          <rect x="10" y="9" width="2" height="1" fill="#10B981"/>
+        </svg>
+      </div>
+      <div>
+        <span>BUILDER</span>
+        <span class="brand-sub">Fleet Control</span>
+      </div>
     </div>
-    <div class="tabs">
-      <button class="tab-btn active" id="tabPairs" onclick="switchTab('pairs')">Farm Pairs</button>
-      <button class="tab-btn hidden" id="tabAdmin" onclick="switchTab('admin')">Admin Console</button>
+
+    <div class="tabs" role="tablist" aria-label="Workspace Tabs">
+      <button class="tab-btn active" id="tabPairs" role="tab" onclick="switchTab('pairs')">
+        <svg class="mc-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
+          <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
+          <rect x="3.5" y="3.5" width="2" height="1.5" fill="#5C3A1E"/>
+          <rect x="7" y="3.5" width="2" height="1.5" fill="#5C3A1E"/>
+          <rect x="10.5" y="3.5" width="2" height="1.5" fill="#5C3A1E"/>
+          <rect x="3.5" y="8" width="3.5" height="4.5" fill="#6E4623"/>
+          <rect x="9" y="8" width="3.5" height="4.5" fill="#6E4623"/>
+        </svg>
+        Builder
+      </button>
+      <button class="tab-btn" id="tabDigger" role="tab" onclick="switchTab('digger')">
+        <svg class="mc-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <path d="M4 2H11V4H13V7H11V5H9V6H7V4H4V2Z" fill="#22D3EE"/>
+          <path d="M5 3H10V4H12V6H11V4H8V5H7V3H5Z" fill="#A5F3FC"/>
+          <path d="M8 6H10V8H8V10H6V12H4V14H2V12H4V10H6V8H8V6Z" fill="#9A6533"/>
+          <path d="M3 13H4V12H5V11H6V10H7V9H8V8H9V7H8V8H7V9H6V10H5V11H4V12H3V13Z" fill="#D9A066"/>
+        </svg>
+        Digger
+        <span class="tab-pill-soon">Soon</span>
+      </button>
+      <button class="tab-btn hidden" id="tabAdmin" role="tab" onclick="switchTab('admin')">
+        <svg class="mc-ico" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="12" height="12" rx="2" fill="#C26D3D" stroke="#FDBA74" stroke-width="1"/>
+          <rect x="5" y="5" width="6" height="6" fill="#34D399"/>
+          <rect x="6.5" y="6.5" width="3" height="3" fill="#064E3B"/>
+        </svg>
+        Admin Console
+      </button>
     </div>
+
     <div class="top-right">
       <span id="rolePill" class="role-pill">CLIENT</span>
       <button class="ghost sm" onclick="doLogout()">Sign Out</button>
@@ -213,34 +922,68 @@ tr.row-susp td{opacity:.65}
   </div>
 
   <div class="wrap">
-    <!-- KPI Strip -->
-    <div class="kpi-grid">
-      <div class="kpi">
-        <div class="kpi-lbl">Active Pairs</div>
-        <div class="kpi-val" id="kpiPairs">0 / 3</div>
-        <div class="kpi-sub" id="kpiBotsSub">0 bots online</div>
+    <!-- ==================== BUILDER TAB ==================== -->
+    <div id="viewPairs" class="view-pane">
+      <!-- KPI Strip -->
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-lbl">Active Farm Groups</span>
+            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="4" width="12" height="10" rx="1.5" fill="#B47A3C" stroke="#EAB676" stroke-width="1"/>
+              <rect x="2" y="7" width="12" height="1.5" fill="#5C3A1E"/>
+              <rect x="7" y="6.5" width="2" height="3" rx="0.5" fill="#E2E8F0"/>
+            </svg>
+          </div>
+          <div class="kpi-val" id="kpiPairs">0 / 3</div>
+          <div class="kpi-sub" id="kpiBotsSub">0 bots online</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-lbl">Average Progress</span>
+            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <polygon points="8,1.5 14,5 14,11 8,14.5 2,11 2,5" fill="#10B981" stroke="#6EE7B7" stroke-width="1"/>
+              <polygon points="8,3.5 11.5,5.5 11.5,10.5 8,12.5 4.5,10.5 4.5,5.5" fill="#34D399"/>
+            </svg>
+          </div>
+          <div class="kpi-val" id="kpiProg">0.0%</div>
+          <div class="kpi-sub" id="kpiBlocksSub">0 blocks placed</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-lbl">Watchdog Alerts</span>
+            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.5" fill="#EF4444" fill-opacity="0.22" stroke="#F87171" stroke-width="1.2"/>
+              <rect x="7" y="4.5" width="2" height="4.5" rx="0.5" fill="#FCA5A5"/>
+              <rect x="7" y="10.2" width="2" height="1.8" rx="0.5" fill="#FCA5A5"/>
+            </svg>
+          </div>
+          <div class="kpi-val" id="kpiAlerts">0</div>
+          <div class="kpi-sub" id="kpiAlertsSub">0 loops detected</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-top">
+            <span class="kpi-lbl">Subscription</span>
+            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6" fill="#0EA5E9" fill-opacity="0.18" stroke="#38BDF8" stroke-width="1.2"/>
+              <path d="M8 4.5V8.3L10.6 9.8" stroke="#7DD3FC" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="kpi-val" id="kpiSub">Active</div>
+          <div class="kpi-sub" id="kpiSubDetail">Zero-lag headless engine</div>
+        </div>
       </div>
-      <div class="kpi">
-        <div class="kpi-lbl">Average Progress</div>
-        <div class="kpi-val" id="kpiProg">0.0%</div>
-        <div class="kpi-sub" id="kpiBlocksSub">0 blocks placed</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-lbl">Watchdog Alerts</div>
-        <div class="kpi-val" id="kpiAlerts">0</div>
-        <div class="kpi-sub" id="kpiAlertsSub">0 loops detected</div>
-      </div>
-      <div class="kpi">
-        <div class="kpi-lbl">Subscription</div>
-        <div class="kpi-val" id="kpiSub">Active</div>
-        <div class="kpi-sub" id="kpiSubDetail">Headless zero-lag engine</div>
-      </div>
-    </div>
 
-    <!-- FARM PAIRS VIEW -->
-    <div id="viewPairs">
       <div class="sec-head">
-        <h2>Farm Groups (Leader + Worker)</h2>
+        <h2>
+          <svg class="mc-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
+            <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
+            <rect x="3.5" y="8" width="3.5" height="4.5" fill="#6E4623"/>
+            <rect x="9" y="8" width="3.5" height="4.5" fill="#6E4623"/>
+          </svg>
+          Farm Groups (Leader + Worker)
+        </h2>
         <div class="inline-row">
           <button class="ghost sm" onclick="refreshAll()">Refresh</button>
           <button class="primary" onclick="openCreatePairModal()">+ Add Farm Pair</button>
@@ -249,8 +992,80 @@ tr.row-susp td{opacity:.65}
       <div id="pairsContainer" class="pair-grid"></div>
     </div>
 
-    <!-- HIDDEN ADMIN VIEW (Ctrl+Shift+A or Admin Login) -->
-    <div id="viewAdmin" class="hidden">
+    <!-- ==================== DIGGER TAB (COMING SOON) ==================== -->
+    <div id="viewDigger" class="view-pane hidden">
+      <div class="digger-stage">
+        <div class="digger-head">
+          <div class="digger-emblem" aria-hidden="true">
+            <svg width="70" height="70" viewBox="0 0 32 32" fill="none">
+              <!-- Deepslate base glow -->
+              <rect x="17" y="18" width="12" height="12" rx="2.5" fill="#1E293B" stroke="#475569" stroke-width="1.2"/>
+              <rect x="20" y="21" width="2.5" height="2.5" rx="0.5" fill="#22D3EE"/>
+              <rect x="24" y="24" width="2.5" height="2.5" rx="0.5" fill="#38BDF8"/>
+              <rect x="19.5" y="25.5" width="2" height="2" rx="0.5" fill="#67E8F9"/>
+              <!-- Minecraft Diamond Pickaxe -->
+              <path d="M7 4H21V8H25V14H21V10H17V12H13V8H7V4Z" fill="#06B6D4"/>
+              <path d="M9 5.5H19.5V8H23V12.5H21V8.5H15.5V10.5H13.5V6.5H9V5.5Z" fill="#67E8F9"/>
+              <path d="M15 11H19V15H15V19H11V23H7V27H3V23H7V19H11V15H15V11Z" fill="#8B5A2B"/>
+              <path d="M5 25H7V23H9V21H11V19H13V17H15V15H17V13H15V15H13V17H11V19H9V21H7V23H5V25Z" fill="#D9A066"/>
+            </svg>
+          </div>
+          <div>
+            <span class="badge info">
+              <svg class="mc-ico" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <polygon points="8,1 14,5 14,11 8,15 2,11 2,5" fill="#22D3EE"/>
+              </svg>
+              COMING SOON · DIGGER MODULE
+            </span>
+            <h2 class="digger-title">Automated Perimeter &amp; Cavern Digger</h2>
+            <p class="digger-desc">
+              Multi-bot deepslate excavation built on the same zero-lag headless engine and 90-day auto-refresh account system. Carve exact farm cavities automatically before switching straight to Builder.
+            </p>
+          </div>
+        </div>
+
+        <div class="digger-grid">
+          <div class="digger-card">
+            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#334155" stroke="#64748B" stroke-width="1"/>
+              <rect x="3.5" y="4" width="3" height="2" fill="#22D3EE"/>
+              <rect x="9.5" y="7" width="3" height="2.5" fill="#38BDF8"/>
+              <rect x="5" y="10.5" width="2.5" height="2" fill="#67E8F9"/>
+            </svg>
+            <h4>Exact Farm Cavity Carving</h4>
+            <p>Auto-excavate 77&times;30&times;84+ deepslate &amp; stone rooms down to bedrock with zero missed pillars.</p>
+          </div>
+          <div class="digger-card">
+            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M4 2H11V4H13V7H11V5H9V6H7V4H4V2Z" fill="#22D3EE"/>
+              <path d="M8 6H10V8H8V10H6V12H4V14H2V12H4V10H6V8H8V6Z" fill="#B47A3C"/>
+            </svg>
+            <h4>Multi-Bot Trench Sync</h4>
+            <p>Assign 2–6 diggers to non-overlapping chunk lanes with live layer progress and anti-lava safety.</p>
+          </div>
+          <div class="digger-card">
+            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="4" width="12" height="10" rx="1.5" fill="#B47A3C" stroke="#EAB676" stroke-width="1"/>
+              <rect x="2" y="7" width="12" height="1.5" fill="#5C3A1E"/>
+              <rect x="7" y="6.5" width="2" height="3" rx="0.5" fill="#E2E8F0"/>
+            </svg>
+            <h4>Auto Pickaxe &amp; Stash Loop</h4>
+            <p>Swaps low-durability tools from /home 1 chests or buys replacements automatically via /shop.</p>
+          </div>
+          <div class="digger-card">
+            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <polygon points="8,1.5 14,5 14,11 8,14.5 2,11 2,5" fill="#10B981" stroke="#6EE7B7" stroke-width="1"/>
+              <path d="M5.5 8.2L7.3 10L10.8 6.2" stroke="#022C22" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <h4>1-Click Handoff to Builder</h4>
+            <p>Once excavation hits 100%, automatically hand off coordinates to your Builder Farm Group.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ADMIN CONSOLE TAB ==================== -->
+    <div id="viewAdmin" class="view-pane hidden">
       <div class="sec-head">
         <h2>Admin Console</h2>
         <button class="ghost sm" onclick="loadAdminData()">Reload Admin Data</button>
@@ -307,12 +1122,12 @@ tr.row-susp td{opacity:.65}
         </div>
       </div>
 
-      <div class="subbox" style="margin-bottom:16px;border-color:rgba(245,158,11,0.45)">
+      <div class="subbox" style="margin-bottom:16px;border-color:rgba(245,158,11,0.4)">
         <div class="modal-head" style="margin-bottom:8px">
-          <h4 style="margin:0">Discord Webhook Alerts (10m Stall · Death · Crash · Fatal)</h4>
+          <h4 style="margin:0">Discord Webhook Alerts (10m Stall · Death · Crash · Expensive Confirm Buy)</h4>
           <span id="admAlertBadge" class="badge ok">ACTIVE</span>
         </div>
-        <div class="pair-meta" style="margin-bottom:10px">Automatically alerts Discord whenever any Leader or Worker stays stopped/stalled for 10+ minutes continuously, dies in-game, crashes, or hits low balance / ban / expired SSID.</div>
+        <div class="pair-meta" style="margin-bottom:10px">Automatically alerts Discord whenever any Leader or Worker stays stopped/stalled for 10+ minutes continuously, dies in-game, crashes, hits low balance / ban / expired SSID, OR confirms an expensive vanilla Cancel/Confirm /shop purchase.</div>
         <div class="grid-2" style="margin-bottom:8px">
           <div class="field">
             <label>Discord Webhook URL (Admin Only)</label>
@@ -337,7 +1152,7 @@ tr.row-susp td{opacity:.65}
         </div>
       </div>
 
-      <div class="subbox" style="margin-bottom:16px;border-color:rgba(59,130,246,0.45)">
+      <div class="subbox" style="margin-bottom:16px;border-color:rgba(56,189,248,0.42)">
         <div class="modal-head" style="margin-bottom:8px">
           <h4 style="margin:0">Real DonutSMP Live Probe Test (Admin Only · SSID)</h4>
           <span id="dpStateBadge" class="badge neutral">IDLE</span>
@@ -406,7 +1221,7 @@ tr.row-susp td{opacity:.65}
           <h4 style="margin:0">Live Self-Test — 1-Click Render Truth &amp; PC Local Server (Paper 1.21.11)</h4>
           <span id="stStateBadge" class="badge neutral">IDLE</span>
         </div>
-        <div id="stDetail" class="pair-meta" style="margin-bottom:10px">Auto-downloads Paper 1.21.11 + GrimAC + DonutShop/DonutOrder/DonutHome plugins, boots local server, and runs Leader+Worker in a fresh mined survival room.</div>
+        <div id="stDetail" class="pair-meta" style="margin-bottom:10px">Auto-downloads Paper 1.21.11 + DonutShop/DonutOrder/DonutHome plugins, boots local server, and runs Leader+Worker in a fresh mined survival room.</div>
         <div class="grid-2" style="margin-bottom:10px">
           <div class="field">
             <label>Test Mode</label>
@@ -420,7 +1235,7 @@ tr.row-susp td{opacity:.65}
             <select id="stTickRate">
               <option value="20">20 TPS (Authentic Render Truth)</option>
               <option value="60">60 TPS (3x Accelerated)</option>
-              <option value="120">120 TPS (Fast Local Stress Test)</option>
+              <option value="120" selected>120 TPS (Fast Local Stress Test)</option>
             </select>
           </div>
         </div>
@@ -435,7 +1250,7 @@ tr.row-susp td{opacity:.65}
         </div>
         <div class="inline-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
           <button class="primary sm" onclick="startSelfTest(false)">1-Click Render Truth Test (Download + Plugins + Start)</button>
-          <button class="primary sm" style="background:#0f766e" onclick="triggerWorldAutoSetup('auto')">1-Click World Auto-Setup (New Location + Clear + Survival + Start)</button>
+          <button class="start-btn sm" onclick="triggerWorldAutoSetup('auto')">1-Click World Auto-Setup (New Location + Clear + Survival + Start)</button>
           <button class="ghost sm" id="btnPcPrismTest" onclick="startSelfTest(true)">1-Click PC Local Server + PrismLauncher Test</button>
           <button class="stop-btn sm" onclick="stopSelfTest()">Stop Test &amp; Cleanup</button>
         </div>
@@ -464,7 +1279,7 @@ tr.row-susp td{opacity:.65}
           <div id="admVisualTitle" class="pair-meta" style="margin-bottom:6px"></div>
           <div class="screen-wrap" style="max-width:720px">
             <div id="admVisualFpsHud" class="fps-hud"></div>
-            <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c;display:block" />
+            <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:#05070c;display:block" />
           </div>
         </div>
       </div>
@@ -567,11 +1382,17 @@ tr.row-susp td{opacity:.65}
   </div>
 </div>
 
-<!-- ==================== CREATE FARM PAIR MODAL ==================== -->
+<!-- ==================== CREATE FARM PAIR MODAL (90-DAY REFRESH TOKEN + 1-CLICK MS SIGN-IN + SSID) ==================== -->
 <div id="createPairModal" class="modal-bg">
   <div class="modal">
     <div class="modal-head">
-      <h3>Create Farm Group (1 Leader + 1 Worker)</h3>
+      <h3>
+        <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
+          <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
+        </svg>
+        Create Farm Group (1 Leader + 1 Worker)
+      </h3>
       <button class="ghost sm" onclick="closeModal('createPairModal')">Close</button>
     </div>
     <div class="grid-2">
@@ -585,25 +1406,40 @@ tr.row-susp td{opacity:.65}
       </div>
     </div>
 
+    <!-- LEADER -->
     <div class="subbox">
-      <h4>Leader Bot (Scans area, places corner stash, buys /shop, creates /order, leads build)</h4>
+      <h4>Leader Bot (Places/reuses stash chests, runs /shop &amp; /order, leads build)</h4>
       <div class="grid-2">
         <div class="field">
-          <label>Username (auto-filled if SSID valid)</label>
+          <label>Username (auto-filled when verified)</label>
           <input id="cpLeaderUser" placeholder="Leader IGN" />
         </div>
         <div class="field">
-          <label>Account Type</label>
-          <select id="cpLeaderMode">
-            <option value="msa">Premium (MSA SSID Token)</option>
+          <label>Auth Method</label>
+          <select id="cpLeaderMode" onchange="syncAuthModeUi('Leader')">
+            <option value="refresh_token" selected>90-Day Refresh Token (Auto-Refreshes SSID)</option>
+            <option value="ms_device">1-Click Microsoft Sign-In (90-Day Auto)</option>
+            <option value="msa">24h Access Token (SSID)</option>
             <option value="cracked">Offline / Local Test</option>
           </select>
         </div>
       </div>
-      <div class="field">
-        <label>MSA Access Token (SSID)</label>
+      <input type="hidden" id="cpLeaderMsHandle" />
+      <div class="field" id="cpLeaderRtRow">
+        <label>Microsoft 90-Day Refresh Token (auto-rotates &amp; refreshes 24h SSID automatically)</label>
         <div class="inline-row">
-          <input id="cpLeaderTok" type="password" placeholder="Paste SSID token" />
+          <input id="cpLeaderRt" type="password" placeholder="Paste Microsoft refresh_token (M.C5...)" autocomplete="off" />
+          <button class="ghost sm" style="width:auto;white-space:nowrap" onclick="verifyRefreshToken('cpLeaderRt','cpLeaderUser','cpLeaderMsHandle','cpLeaderMsg')">Verify Token</button>
+        </div>
+      </div>
+      <div class="field hidden" id="cpLeaderDevRow">
+        <button class="ms-btn sm" type="button" onclick="startMsDeviceLogin('Leader')">Sign In with Microsoft (Generates 90-Day Token)</button>
+        <div id="cpLeaderDevBox" class="device-box hidden"></div>
+      </div>
+      <div class="field hidden" id="cpLeaderTokRow">
+        <label>MSA Access Token (24h SSID)</label>
+        <div class="inline-row">
+          <input id="cpLeaderTok" type="password" placeholder="Paste 24h SSID token" autocomplete="off" />
           <button class="ghost sm" style="width:auto;white-space:nowrap" onclick="verifySsid('cpLeaderTok','cpLeaderUser','cpLeaderMsg')">Verify SSID</button>
         </div>
       </div>
@@ -617,25 +1453,40 @@ tr.row-susp td{opacity:.65}
       <div id="cpLeaderMsg" class="pair-meta"></div>
     </div>
 
+    <!-- WORKER -->
     <div class="subbox">
-      <h4>Worker Bot (Joins Leader automatically once stash &amp; procurement complete)</h4>
+      <h4>Worker Bot (Syncs /sethome 1 with Leader, places 55% /order share, co-builds)</h4>
       <div class="grid-2">
         <div class="field">
-          <label>Username (auto-filled if SSID valid)</label>
+          <label>Username (auto-filled when verified)</label>
           <input id="cpWorkerUser" placeholder="Worker IGN" />
         </div>
         <div class="field">
-          <label>Account Type</label>
-          <select id="cpWorkerMode">
-            <option value="msa">Premium (MSA SSID Token)</option>
+          <label>Auth Method</label>
+          <select id="cpWorkerMode" onchange="syncAuthModeUi('Worker')">
+            <option value="refresh_token" selected>90-Day Refresh Token (Auto-Refreshes SSID)</option>
+            <option value="ms_device">1-Click Microsoft Sign-In (90-Day Auto)</option>
+            <option value="msa">24h Access Token (SSID)</option>
             <option value="cracked">Offline / Local Test</option>
           </select>
         </div>
       </div>
-      <div class="field">
-        <label>MSA Access Token (SSID)</label>
+      <input type="hidden" id="cpWorkerMsHandle" />
+      <div class="field" id="cpWorkerRtRow">
+        <label>Microsoft 90-Day Refresh Token (auto-rotates &amp; refreshes 24h SSID automatically)</label>
         <div class="inline-row">
-          <input id="cpWorkerTok" type="password" placeholder="Paste SSID token" />
+          <input id="cpWorkerRt" type="password" placeholder="Paste Microsoft refresh_token (M.C5...)" autocomplete="off" />
+          <button class="ghost sm" style="width:auto;white-space:nowrap" onclick="verifyRefreshToken('cpWorkerRt','cpWorkerUser','cpWorkerMsHandle','cpWorkerMsg')">Verify Token</button>
+        </div>
+      </div>
+      <div class="field hidden" id="cpWorkerDevRow">
+        <button class="ms-btn sm" type="button" onclick="startMsDeviceLogin('Worker')">Sign In with Microsoft (Generates 90-Day Token)</button>
+        <div id="cpWorkerDevBox" class="device-box hidden"></div>
+      </div>
+      <div class="field hidden" id="cpWorkerTokRow">
+        <label>MSA Access Token (24h SSID)</label>
+        <div class="inline-row">
+          <input id="cpWorkerTok" type="password" placeholder="Paste 24h SSID token" autocomplete="off" />
           <button class="ghost sm" style="width:auto;white-space:nowrap" onclick="verifySsid('cpWorkerTok','cpWorkerUser','cpWorkerMsg')">Verify SSID</button>
         </div>
       </div>
@@ -657,7 +1508,49 @@ tr.row-susp td{opacity:.65}
   </div>
 </div>
 
-<!-- ==================== PAIR SETTINGS MODAL (ALL SHIFTED IN-GAME CONTROLS) ==================== -->
+<!-- ==================== UPDATE BOT TOKEN MODAL ==================== -->
+<div id="botAuthModal" class="modal-bg">
+  <div class="modal" style="max-width:520px">
+    <div class="modal-head">
+      <h3 id="baTitle">Update Bot Auth Token</h3>
+      <button class="ghost sm" onclick="closeModal('botAuthModal')">Close</button>
+    </div>
+    <input type="hidden" id="baBotId" />
+    <input type="hidden" id="baMsHandle" />
+    <div class="field">
+      <label>Auth Method</label>
+      <select id="baMode" onchange="syncBotAuthModalUi()">
+        <option value="refresh_token" selected>90-Day Refresh Token (Auto-Refreshes SSID)</option>
+        <option value="ms_device">1-Click Microsoft Sign-In (90-Day Auto)</option>
+        <option value="msa">24h Access Token (SSID)</option>
+      </select>
+    </div>
+    <div class="field" id="baRtRow">
+      <label>Microsoft 90-Day Refresh Token</label>
+      <input id="baRt" type="password" placeholder="Paste refresh_token..." autocomplete="off" />
+    </div>
+    <div class="field hidden" id="baDevRow">
+      <button class="ms-btn sm" type="button" onclick="startMsDeviceLogin('Modal')">Sign In with Microsoft</button>
+      <div id="baDevBox" class="device-box hidden"></div>
+    </div>
+    <div class="field hidden" id="baTokRow">
+      <label>24h Access Token (SSID)</label>
+      <input id="baTok" type="password" placeholder="Paste SSID..." autocomplete="off" />
+    </div>
+    <div class="check-row" style="margin-bottom:8px">
+      <span>Restart bot immediately after saving token</span>
+      <input type="checkbox" id="baRestart" checked />
+    </div>
+    <div id="baMsg" class="pair-meta"></div>
+    <div id="baErr" class="err"></div>
+    <div class="inline-row" style="justify-content:flex-end;margin-top:12px">
+      <button class="ghost" onclick="closeModal('botAuthModal')">Cancel</button>
+      <button class="primary" onclick="saveBotAuthToken()">Save Token</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== PAIR SETTINGS MODAL ==================== -->
 <div id="settingsModal" class="modal-bg">
   <div class="modal">
     <div class="modal-head">
@@ -691,7 +1584,7 @@ tr.row-susp td{opacity:.65}
         </div>
       </div>
       <div class="field" style="margin-top:8px">
-        <label>/shop Confirm-Buy Handling (Always auto-confirms schematic items — never blocks on price)</label>
+        <label>/shop Confirm-Buy Handling (Always auto-confirms schematic items &amp; alerts Discord)</label>
         <input id="setMaxShopConfirm" type="number" min="1000" max="1000000000" />
       </div>
     </div>
@@ -747,7 +1640,7 @@ tr.row-susp td{opacity:.65}
   </div>
 </div>
 
-<!-- ==================== PUBLIC LIVE SCREEN MODAL (AUTO-OFF WHEN CLOSED/HIDDEN) ==================== -->
+<!-- ==================== PUBLIC LIVE SCREEN MODAL ==================== -->
 <div id="liveScreenModal" class="modal-bg">
   <div class="modal" style="max-width:780px">
     <div class="modal-head">
@@ -757,7 +1650,7 @@ tr.row-susp td{opacity:.65}
     <div style="margin-bottom:10px">
       <div class="screen-wrap">
         <div id="pubScreenFpsHud" class="fps-hud"></div>
-        <img id="pubScreenImg" style="width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:1px solid var(--border);background:#05070c;display:block" />
+        <img id="pubScreenImg" style="width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:#05070c;display:block" />
       </div>
     </div>
     <div class="inline-row" style="gap:8px">
@@ -775,12 +1668,14 @@ let currentRole = null;
 let pairsCache = [];
 let botsCache = [];
 let pollTimer = null;
+let _devicePollTimers = {};
 
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('show');
-  setTimeout(() => el.classList.remove('show'), 3200);
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 3400);
 }
 
 async function api(url, opts = {}) {
@@ -804,7 +1699,7 @@ function toggleAdminLogin(showAdmin) {
   document.getElementById('adminLoginForm').classList.toggle('hidden', !showAdmin);
   document.getElementById('authSubtitle').textContent = showAdmin
     ? 'Administrator sign in.'
-    : 'Sign in with your access key to manage your Farm Pairs.';
+    : 'Sign in with your access key to manage your Farm Groups.';
   showAuthSetupHint(showAdmin);
 }
 
@@ -815,7 +1710,6 @@ function triggerAdminAccess() {
     switchTab('admin');
     return;
   }
-  // Works whether logged out OR already logged in as Client!
   const authHidden = document.getElementById('authView').classList.contains('hidden');
   const showingAdmin = !authHidden && !document.getElementById('adminLoginForm').classList.contains('hidden');
   if (showingAdmin && currentRole === 'client') {
@@ -846,7 +1740,6 @@ function _handleBrandSecretTap() {
 document.getElementById('authBrandTitle').addEventListener('click', _handleBrandSecretTap);
 document.getElementById('topBrandTitle').addEventListener('click', _handleBrandSecretTap);
 
-// Supports Ctrl+Shift+L, Alt+Shift+L, and Ctrl+Alt+A (works logged out, as Client, or as Admin!)
 window.addEventListener('keydown', e => {
   const k = (e.key || '').toLowerCase();
   const isCtrlShiftL = e.ctrlKey && e.shiftKey && (e.code === 'KeyL' || k === 'l');
@@ -904,14 +1797,21 @@ async function doLogout() {
 function switchTab(tab) {
   if (tab !== 'admin') closeAdminViewer();
   document.getElementById('viewPairs').classList.toggle('hidden', tab !== 'pairs');
+  document.getElementById('viewDigger').classList.toggle('hidden', tab !== 'digger');
   document.getElementById('viewAdmin').classList.toggle('hidden', tab !== 'admin');
   document.getElementById('tabPairs').classList.toggle('active', tab === 'pairs');
+  document.getElementById('tabDigger').classList.toggle('active', tab === 'digger');
   document.getElementById('tabAdmin').classList.toggle('active', tab === 'admin');
   if (tab === 'admin' && currentRole === 'admin') loadAdminData();
 }
 
 function openModal(id) { document.getElementById(id).classList.add('open'); }
-function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+  if (id === 'createPairModal' || id === 'botAuthModal') {
+    Object.keys(_devicePollTimers).forEach(k => { clearInterval(_devicePollTimers[k]); delete _devicePollTimers[k]; });
+  }
+}
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
@@ -924,6 +1824,15 @@ function formatExpiry(ts) {
   const days = Math.floor(diff / 86400);
   const hrs = Math.floor((diff % 86400) / 3600);
   return days > 0 ? `${days}d ${hrs}h left` : `${hrs}h left`;
+}
+
+function formatTokenCountdown(expTs) {
+  if (!expTs || expTs <= 0) return '';
+  const diff = expTs - Math.floor(Date.now() / 1000);
+  if (diff <= 0) return 'refreshing';
+  const hrs = Math.floor(diff / 3600);
+  const mins = Math.floor((diff % 3600) / 60);
+  return hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
 }
 
 let authConfigStatus = { admin_configured: true, client_configured: true };
@@ -957,7 +1866,6 @@ async function initApp() {
     }
     currentRole = auth.role;
     if (currentRole !== 'admin' && wantsAdminRoute()) {
-      // Even when already signed in as Client, visiting /admin opens Admin Sign In immediately!
       document.getElementById('appView').classList.add('hidden');
       document.getElementById('authView').classList.remove('hidden');
       toggleAdminLogin(true);
@@ -1015,8 +1923,8 @@ function renderKpis(data) {
 
   const alerts = data.alerts || 0;
   document.getElementById('kpiAlerts').textContent = String(alerts);
-  document.getElementById('kpiAlerts').style.color = alerts > 0 ? 'var(--red)' : 'var(--green)';
-  document.getElementById('kpiAlertsSub').textContent = alerts > 0 ? `${alerts} pair(s) need attention` : '0 loops detected';
+  document.getElementById('kpiAlerts').style.color = alerts > 0 ? 'var(--red)' : 'var(--emerald-hi)';
+  document.getElementById('kpiAlertsSub').textContent = alerts > 0 ? `${alerts} group(s) need attention` : '0 loops detected';
 
   document.getElementById('kpiSub').textContent = currentRole === 'admin' ? 'Admin' : formatExpiry(data.expires_at);
   const cm = data.container_metrics;
@@ -1042,38 +1950,57 @@ function renderBotMini(bot, roleLabel) {
     return `<div class="bot-mini"><div class="bot-mini-top"><span class="bot-mini-name">Unassigned</span><span class="role-tag">${roleLabel}</span></div><div class="bot-mini-sub">No account assigned</div></div>`;
   }
   const sess = bot.session_status?.state || 'unknown';
-  const sessTxt = sess === 'valid' ? 'SSID Valid' : (sess === 'invalid' ? 'SSID Expired' : (sess === 'cracked' ? 'Offline' : 'Pending'));
+  const hasRt = Boolean(bot.has_refresh_token);
+  const expStr = formatTokenCountdown(bot.token_expires_at);
+  let tokPill = '';
+  if (sess === 'invalid') {
+    tokPill = `<span class="tok-pill bad">Token Expired</span>`;
+  } else if (hasRt) {
+    tokPill = `<span class="tok-pill auto">90d Auto-Refresh${expStr ? ' · ' + expStr : ''}</span>`;
+  } else if (sess === 'cracked') {
+    tokPill = `<span class="tok-pill off">Offline Mode</span>`;
+  } else {
+    tokPill = `<span class="tok-pill ssid">24h SSID${sess === 'valid' ? ' · Valid' : ''}${expStr ? ' · ' + expStr : ''}</span>`;
+  }
+
   const ping = bot.last_ping?.ok ? `${bot.last_ping.ping_ms}ms` : (bot.proxy?.enabled ? 'SOCKS5' : 'Direct');
   const stateTxt = bot.suspended ? 'Suspended' : (bot.mc_running ? 'Online' : (bot.running ? 'Booting' : 'Offline'));
   const fpsTxt = (typeof bot.mc_fps === 'number' && bot.mc_running) ? ` · ${bot.mc_fps} FPS` : '';
   const inpId = 'cmd_' + String(bot.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
   const isLive = Boolean(bot.running || bot.mc_running);
   const botCtlBtn = isLive
-    ? `<button class="ghost sm" style="padding:2px 7px;font-size:11px" onclick="botQuickAction('${esc(bot.id)}','stop')">Disconnect</button>`
-    : `<button class="primary sm" style="padding:2px 7px;font-size:11px" onclick="botQuickAction('${esc(bot.id)}','start')">Launch</button>`;
+    ? `<button class="ghost xs" onclick="botQuickAction('${esc(bot.id)}','stop')">Disconnect</button>`
+    : `<button class="primary xs" onclick="botQuickAction('${esc(bot.id)}','start')">Launch</button>`;
+  const refreshTokBtn = hasRt
+    ? `<button class="ghost xs" title="Refresh 24h SSID now from 90-day refresh token" onclick="refreshBotTokenNow('${esc(bot.id)}','${esc(bot.username)}')">Refresh SSID</button>`
+    : '';
   return `
     <div class="bot-mini">
       <div class="bot-mini-top">
         <span class="bot-mini-name">${esc(bot.username)}</span>
         <div class="inline-row" style="gap:5px;flex-wrap:wrap">
           ${botCtlBtn}
-          ${isLive ? `<button class="ghost sm" style="padding:2px 7px;font-size:11px" onclick="openPublicViewer('${esc(bot.id)}','${esc(bot.username)}')">Live Screen</button>` : ''}
+          ${isLive ? `<button class="ghost xs" onclick="openPublicViewer('${esc(bot.id)}','${esc(bot.username)}')">Live Screen</button>` : ''}
           <span class="role-tag ${roleLabel === 'Worker' ? 'worker' : ''}">${roleLabel}</span>
         </div>
       </div>
       <div class="bot-mini-sub">
-        Status: <strong>${stateTxt}</strong>${fpsTxt} · ${sessTxt}<br/>
-        Server: ${esc(bot.proxy?.server_host || 'donutsmp.net')} (${ping})
+        Status: <strong style="color:${bot.mc_running ? '#6ee7b7' : 'var(--text)'}">${stateTxt}</strong>${fpsTxt} · ${esc(bot.proxy?.server_host || 'donutsmp.net')} (${ping})
+      </div>
+      <div class="inline-row" style="gap:6px;flex-wrap:wrap;margin-top:4px">
+        ${tokPill}
+        ${refreshTokBtn}
+        <button class="ghost xs" onclick="openBotAuthModal('${esc(bot.id)}','${esc(bot.username)}')">Token</button>
       </div>
       <div class="inline-row" style="margin-top:8px;gap:6px">
-        <input id="${inpId}" style="padding:5px 8px;font-size:12px" placeholder="/tpa, /home, /bal or chat..." onkeydown="if(event.key==='Enter')sendBotChat('${esc(bot.id)}','${inpId}')" />
-        <button class="primary sm" style="padding:5px 10px;font-size:12px;white-space:nowrap" onclick="sendBotChat('${esc(bot.id)}','${inpId}')">Send</button>
+        <input id="${inpId}" style="padding:6px 9px;font-size:12px" placeholder="/tpa, /home, /bal or chat..." onkeydown="if(event.key==='Enter')sendBotChat('${esc(bot.id)}','${inpId}')" />
+        <button class="primary xs" style="padding:6px 11px;white-space:nowrap" onclick="sendBotChat('${esc(bot.id)}','${inpId}')">Send</button>
       </div>
       ${isLive ? `<div class="inline-row" style="margin-top:6px;gap:5px;flex-wrap:wrap">
-        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="quickBotCmd('${esc(bot.id)}','/home 1')">/home 1</button>
-        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="quickBotCmd('${esc(bot.id)}','/home 2')">/home 2</button>
-        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="quickBotCmd('${esc(bot.id)}','/bal')">/bal</button>
-        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="promptTpa('${esc(bot.id)}','${esc(bot.username)}')">/tpa...</button>
+        <button class="ghost xs" onclick="quickBotCmd('${esc(bot.id)}','/home 1')">/home 1</button>
+        <button class="ghost xs" onclick="quickBotCmd('${esc(bot.id)}','/home 2')">/home 2</button>
+        <button class="ghost xs" onclick="quickBotCmd('${esc(bot.id)}','/bal')">/bal</button>
+        <button class="ghost xs" onclick="promptTpa('${esc(bot.id)}','${esc(bot.username)}')">/tpa...</button>
       </div>` : ''}
     </div>
   `;
@@ -1147,10 +2074,22 @@ function closePublicViewer() {
 async function botQuickAction(botId, act) {
   try {
     await api(`/api/bots/${encodeURIComponent(botId)}/${act}`, { method: 'POST', body: '{}' });
-    showToast(act === 'start' ? `Launching ${botId} (IDLE — ready to TP)...` : `Disconnected ${botId}.`);
+    showToast(act === 'start' ? `Launching ${botId} (IDLE — ready for Do Basics / TP)...` : `Disconnected ${botId}.`);
     await refreshAll();
   } catch (e) {
     showToast('Error: ' + e.message);
+  }
+}
+
+async function refreshBotTokenNow(botId, username) {
+  showToast(`Refreshing 24h SSID for ${username}...`);
+  try {
+    const res = await api(`/api/bots/${encodeURIComponent(botId)}/refresh-token`, { method: 'POST', body: '{}' });
+    if (res.refreshed) showToast(`Refreshed ${res.username || username} — valid for 24h!`);
+    else showToast(`Token for ${username} is already fresh.`);
+    await refreshAll();
+  } catch (e) {
+    showToast('Refresh failed: ' + e.message);
   }
 }
 
@@ -1190,7 +2129,6 @@ async function sendPublicScreenChat() {
 
 function renderPairs(pairs) {
   const el = document.getElementById('pairsContainer');
-  // Preserve any in-progress command inputs & focus across 3s auto-refresh!
   const savedCmds = {};
   el.querySelectorAll('input[id^="cmd_"]').forEach(inp => { if (inp.value) savedCmds[inp.id] = inp.value; });
   const activeEl = document.activeElement;
@@ -1200,8 +2138,16 @@ function renderPairs(pairs) {
 
   if (!pairs.length) {
     el.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
-      <h3 style="margin:0 0 8px;color:var(--text)">No Farm Pairs Yet</h3>
-      <p style="margin:0 0 16px">Create a Farm Group with 1 Leader + 1 Worker, position both bots inside your mined-out area, and click <strong>Start Farm</strong>.</p>
+      <div style="margin-bottom:12px">
+        <svg class="mc-ico" width="42" height="42" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
+          <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
+          <rect x="3.5" y="8" width="3.5" height="4.5" fill="#6E4623"/>
+          <rect x="9" y="8" width="3.5" height="4.5" fill="#6E4623"/>
+        </svg>
+      </div>
+      <h3 style="margin:0 0 8px;color:var(--text);font-size:18px">No Farm Groups Yet</h3>
+      <p style="margin:0 0 18px;max-width:460px;margin-left:auto;margin-right:auto">Create a Farm Group with 1 Leader + 1 Worker using a 90-day Microsoft Refresh Token, 1-Click Sign-In, or 24h SSID.</p>
       <button class="primary" onclick="openCreatePairModal()">+ Add Farm Pair</button>
     </div>`;
     return;
@@ -1216,10 +2162,10 @@ function renderPairs(pairs) {
 
     let extraStrip = '';
     if (isAreaTooSmall) {
-      extraStrip = `<div class="alert-banner">AREA TOO SMALL — ${esc(fit?.message || wd.reason || 'Mined area cannot fit the farm. Enlarge the area and press Start Farm again.')}</div>`;
+      extraStrip = `<div class="alert-banner">AREA TOO SMALL — ${esc(fit?.message || wd.reason || 'Mined area cannot fit the farm.')}</div>`;
     } else if (wd.alert) {
       extraStrip = `<div class="alert-banner">${esc(wd.label)}: ${esc(wd.reason)}</div>`;
-    } else if (proc && (p.group_state === 'ORDERING_INITIAL' || p.group_state === 'BUYING_SHOP' || p.group_state === 'DEPOSITING_SHOP' || p.group_state === 'ORDERING' || p.group_state === 'DEPOSITING_ORDER')) {
+    } else if (proc && ['ORDERING_INITIAL','BUYING_SHOP','DEPOSITING_SHOP','ORDERING','DEPOSITING_ORDER'].includes(p.group_state)) {
       extraStrip = `<div class="info-strip">
         <span>/shop: <strong>${proc.shop_done}/${proc.shop_total}</strong></span>
         <span>/order: <strong>${proc.order_done}/${proc.order_total}</strong></span>
@@ -1233,11 +2179,23 @@ function renderPairs(pairs) {
     const botsRunning = Boolean(p.bots_running);
     const botsOnline = Boolean(p.bots_online);
     const trustedList = Array.isArray(p.trusted_players) ? p.trusted_players : [];
-    const trustedHtml = `<div class="pair-meta" style="margin-top:4px">Trusted TP: <strong>${esc([p.leader?.username, p.worker?.username, ...trustedList].filter(Boolean).join(', ') || 'Pair only')}</strong> · <a href="#" style="color:#60a5fa" onclick="event.preventDefault();editTrustedPrompt('${esc(p.id)}')">Edit Trusted TP</a></div>`;
+    const trustedHtml = `<div class="pair-meta" style="margin-top:4px">
+      <svg class="mc-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" style="margin-right:3px" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" fill="#0F766E" stroke="#5EEAD4" stroke-width="1.2"/>
+        <circle cx="9.5" cy="6.2" r="1.8" fill="#CCFBF1"/>
+      </svg>
+      Trusted TP: <strong>${esc([p.leader?.username, p.worker?.username, ...trustedList].filter(Boolean).join(', ') || 'Pair only')}</strong> ·
+      <a href="#" onclick="event.preventDefault();editTrustedPrompt('${esc(p.id)}')">Edit Trusted TP</a>
+    </div>`;
+
+    const s1Cls = botsOnline || botsAllRunning ? 'done' : 'cur';
+    const s2Cls = (p.group_state === 'BASIC_SETTINGS' || p.group_state === 'BASICS_CLEAR_SHOP') ? 'cur' : (p.active ? 'done' : '');
+    const s3Cls = p.active ? 'cur' : '';
+
     const launchBtn = !botsAllRunning
       ? `<button class="primary sm" onclick="launchPair('${esc(p.id)}')">1. Launch</button>`
       : `<button class="ghost sm" onclick="disconnectPair('${esc(p.id)}')">Disconnect</button>`;
-    const basicsBtn = `<button class="ghost sm" title="Runs /settings: Mob Spawns OFF, Phantom OFF, Night Vision ON, Teleport Confirm Menus OFF" onclick="doBasicsPair('${esc(p.id)}')">2. Do Basics</button>`;
+    const basicsBtn = `<button class="ghost sm" title="Runs /settings (Mob OFF, Phantom OFF, NV ON, TP Confirm OFF) + clears old /shop items via Edit Stick" onclick="doBasicsPair('${esc(p.id)}')">2. Do Basics</button>`;
     const resumeBtn = (!p.active && (p.has_checkpoint || (prog.built > 0)))
       ? `<button class="primary sm" title="Resume right where bots left off without rebuilding stash chests" onclick="resumePair('${esc(p.id)}')">Resume</button>`
       : '';
@@ -1251,11 +2209,25 @@ function renderPairs(pairs) {
       <div class="pair-card ${wd.alert ? 'alert' : ''}">
         <div class="pair-top">
           <div>
-            <div class="pair-title">${esc(p.name)}</div>
-            <div class="pair-meta">1. Launch → 2. Do Basics (/settings) → TP to area → 3. Start Farm (or Resume)</div>
+            <div class="pair-title">
+              <svg class="mc-ico" width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <rect x="2" y="4" width="12" height="10" rx="1.5" fill="#B47A3C" stroke="#EAB676" stroke-width="1"/>
+                <rect x="2" y="7" width="12" height="1.5" fill="#5C3A1E"/>
+                <rect x="7" y="6.5" width="2" height="3" rx="0.5" fill="#E2E8F0"/>
+              </svg>
+              ${esc(p.name)}
+            </div>
             ${trustedHtml}
           </div>
           <span class="badge ${esc(wd.severity || 'neutral')}">${esc(wd.label || 'IDLE')}</span>
+        </div>
+
+        <div class="step-ribbon">
+          <span class="step-chip ${s1Cls}">1. Launch</span>
+          <span class="step-arrow">→</span>
+          <span class="step-chip ${s2Cls}">2. Do Basics (/settings + /shop clear)</span>
+          <span class="step-arrow">→</span>
+          <span class="step-chip ${s3Cls}">3. Start Farm</span>
         </div>
 
         ${extraStrip}
@@ -1307,7 +2279,7 @@ function renderPairs(pairs) {
 async function doBasicsPair(id) {
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/basics`, { method: 'POST', body: '{}' });
-    showToast('Running Basics on both bots (Mob OFF, Phantom OFF, Night Vision ON, TP Confirm OFF)...');
+    showToast('Running Basics (/settings + clearing old /shop items via Edit Stick)...');
     await refreshAll();
   } catch (e) {
     showToast('Do Basics error: ' + e.message);
@@ -1344,7 +2316,7 @@ async function editTrustedPrompt(id) {
 async function launchPair(id) {
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/launch`, { method: 'POST', body: '{}' });
-    showToast('Bots launching IDLE — TP them into your mined area, then click 2. Start Farm.');
+    showToast('Bots launching IDLE — run 2. Do Basics, TP into mined area, then click 3. Start Farm.');
     await refreshAll();
   } catch (e) {
     showToast('Launch error: ' + e.message);
@@ -1355,7 +2327,7 @@ async function disconnectPair(id) {
   if (!confirm('Disconnect & shut down both bots in this Farm Group?')) return;
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/stop`, { method: 'POST', body: JSON.stringify({ stop_processes: true }) });
-    showToast('Both bots disconnected.');
+    showToast('Both bots disconnected cleanly.');
     await refreshAll();
   } catch (e) {
     showToast('Disconnect error: ' + e.message);
@@ -1365,12 +2337,12 @@ async function disconnectPair(id) {
 async function startPair(id) {
   const pair = pairsCache.find(x => x.id === id);
   if (pair && !pair.bots_running && !pair.bots_online) {
-    showToast('Launch Bots first (Step 1), TP them into your mined area, then click Start Farm!');
+    showToast('Launch Bots first (Step 1), TP them into your mined area, then click 3. Start Farm!');
     return;
   }
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/start`, { method: 'POST', body: '{}' });
-    showToast('Farm started — placing corner stash, ordering & shopping...');
+    showToast('Farm started — checking existing chests / /home 1, auditing stock, ordering & shopping...');
     await refreshAll();
   } catch (e) {
     showToast('Error: ' + e.message);
@@ -1398,11 +2370,149 @@ async function deletePair(id) {
   }
 }
 
+/* ==================== AUTH MODE UI (90-DAY REFRESH TOKEN / 1-CLICK MS SIGN-IN / 24H SSID) ==================== */
+
+function syncAuthModeUi(slot) {
+  const mode = document.getElementById(`cp${slot}Mode`).value;
+  document.getElementById(`cp${slot}RtRow`).classList.toggle('hidden', mode !== 'refresh_token');
+  document.getElementById(`cp${slot}DevRow`).classList.toggle('hidden', mode !== 'ms_device');
+  document.getElementById(`cp${slot}TokRow`).classList.toggle('hidden', mode !== 'msa');
+}
+
+function syncBotAuthModalUi() {
+  const mode = document.getElementById('baMode').value;
+  document.getElementById('baRtRow').classList.toggle('hidden', mode !== 'refresh_token');
+  document.getElementById('baDevRow').classList.toggle('hidden', mode !== 'ms_device');
+  document.getElementById('baTokRow').classList.toggle('hidden', mode !== 'msa');
+}
+
 function openCreatePairModal() {
   document.getElementById('cpErr').textContent = '';
   document.getElementById('cpLeaderMsg').textContent = '';
   document.getElementById('cpWorkerMsg').textContent = '';
+  document.getElementById('cpLeaderMsHandle').value = '';
+  document.getElementById('cpWorkerMsHandle').value = '';
+  document.getElementById('cpLeaderDevBox').classList.add('hidden');
+  document.getElementById('cpWorkerDevBox').classList.add('hidden');
+  syncAuthModeUi('Leader');
+  syncAuthModeUi('Worker');
   openModal('createPairModal');
+}
+
+function openBotAuthModal(botId, username) {
+  document.getElementById('baBotId').value = botId;
+  document.getElementById('baMsHandle').value = '';
+  document.getElementById('baRt').value = '';
+  document.getElementById('baTok').value = '';
+  document.getElementById('baMsg').textContent = '';
+  document.getElementById('baErr').textContent = '';
+  document.getElementById('baTitle').textContent = `Update Auth Token — ${username}`;
+  document.getElementById('baMode').value = 'refresh_token';
+  document.getElementById('baDevBox').classList.add('hidden');
+  syncBotAuthModalUi();
+  openModal('botAuthModal');
+}
+
+async function saveBotAuthToken() {
+  const bid = document.getElementById('baBotId').value;
+  const mode = document.getElementById('baMode').value;
+  const restart = document.getElementById('baRestart').checked;
+  const errEl = document.getElementById('baErr');
+  errEl.textContent = '';
+  const payload = { account_mode: 'msa', restart };
+  if (mode === 'ms_device') {
+    const h = document.getElementById('baMsHandle').value.trim();
+    if (!h) { errEl.textContent = 'Complete Microsoft Sign-In first.'; return; }
+    payload.ms_auth_handle = h;
+  } else if (mode === 'refresh_token') {
+    const rt = document.getElementById('baRt').value.trim();
+    if (!rt) { errEl.textContent = 'Paste a 90-day refresh token first.'; return; }
+    payload.refresh_token = rt;
+  } else {
+    const tok = document.getElementById('baTok').value.trim();
+    if (!tok) { errEl.textContent = 'Paste a 24h SSID token first.'; return; }
+    payload.access_token = tok;
+  }
+  try {
+    await api(`/api/bots/${encodeURIComponent(bid)}`, { method: 'PUT', body: JSON.stringify(payload) });
+    closeModal('botAuthModal');
+    showToast('Token saved and verified!');
+    await refreshAll();
+  } catch (e) {
+    errEl.textContent = e.message;
+  }
+}
+
+async function verifyRefreshToken(rtId, userId, handleId, msgId) {
+  const msg = document.getElementById(msgId);
+  const rt = document.getElementById(rtId).value.trim();
+  if (!rt) { msg.innerHTML = '<span style="color:var(--red)">Paste a refresh token first.</span>'; return; }
+  msg.textContent = 'Exchanging 90-day refresh token via Microsoft -> Xbox Live -> Minecraft...';
+  try {
+    const res = await api('/api/token/validate', { method: 'POST', body: JSON.stringify({ refresh_token: rt }) });
+    if (res.ok) {
+      if (userId) document.getElementById(userId).value = res.username;
+      if (handleId && res.ms_auth_handle) document.getElementById(handleId).value = res.ms_auth_handle;
+      msg.innerHTML = `<span style="color:var(--emerald-hi)">Valid 90-day Refresh Token: <strong>${esc(res.username)}</strong> (24h SSID minted &amp; auto-refresh armed)</span>`;
+    } else {
+      msg.innerHTML = `<span style="color:var(--red)">${esc(res.error || 'Refresh token rejected')}</span>`;
+    }
+  } catch (e) {
+    msg.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
+  }
+}
+
+async function startMsDeviceLogin(target) {
+  const isModal = target === 'Modal';
+  const boxId = isModal ? 'baDevBox' : `cp${target}DevBox`;
+  const handleId = isModal ? 'baMsHandle' : `cp${target}MsHandle`;
+  const userId = isModal ? null : `cp${target}User`;
+  const msgId = isModal ? 'baMsg' : `cp${target}Msg`;
+  const box = document.getElementById(boxId);
+  const msg = document.getElementById(msgId);
+  if (_devicePollTimers[target]) { clearInterval(_devicePollTimers[target]); delete _devicePollTimers[target]; }
+
+  box.classList.remove('hidden');
+  box.innerHTML = '<span class="pair-meta">Requesting Microsoft sign-in code...</span>';
+  try {
+    const startRes = await api('/api/auth/ms/device-start', { method: 'POST', body: '{}' });
+    const uri = startRes.verification_uri || 'https://www.microsoft.com/link';
+    const ucode = startRes.user_code;
+    const dcode = startRes.device_code;
+    const intervalMs = Math.max(4000, (startRes.interval || 5) * 1000);
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div>
+          <div class="pair-meta" style="margin:0">Enter this code at <strong>${esc(uri)}</strong>:</div>
+          <div class="device-code-val">${esc(ucode)}</div>
+        </div>
+        <div class="inline-row">
+          <button class="primary sm" type="button" onclick="navigator.clipboard?.writeText('${esc(ucode)}');window.open('${esc(uri)}','_blank','noopener');showToast('Code ${esc(ucode)} copied!')">Copy Code &amp; Open Microsoft</button>
+        </div>
+      </div>
+      <div class="pair-meta" id="${boxId}_st">Waiting for Microsoft approval...</div>
+    `;
+    _devicePollTimers[target] = setInterval(async () => {
+      try {
+        const pr = await api('/api/auth/ms/device-poll', { method: 'POST', body: JSON.stringify({ device_code: dcode }) });
+        if (pr.status === 'complete') {
+          clearInterval(_devicePollTimers[target]);
+          delete _devicePollTimers[target];
+          document.getElementById(handleId).value = pr.ms_auth_handle || '';
+          if (userId && pr.username) document.getElementById(userId).value = pr.username;
+          box.innerHTML = `<span style="color:var(--emerald-hi);font-weight:700">Signed in as ${esc(pr.username)} — 90-day Auto-Refresh ready!</span>`;
+          if (msg) msg.innerHTML = `<span style="color:var(--emerald-hi)">Verified via Microsoft Sign-In: ${esc(pr.username)}</span>`;
+        }
+      } catch (e) {
+        clearInterval(_devicePollTimers[target]);
+        delete _devicePollTimers[target];
+        const stEl = document.getElementById(`${boxId}_st`);
+        if (stEl) stEl.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
+      }
+    }, intervalMs);
+  } catch (e) {
+    box.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
+  }
 }
 
 async function verifySsid(tokId, userId, msgId) {
@@ -1412,7 +2522,7 @@ async function verifySsid(tokId, userId, msgId) {
     const res = await api('/api/token/validate', { method: 'POST', body: JSON.stringify({ access_token: document.getElementById(tokId).value }) });
     if (res.ok) {
       document.getElementById(userId).value = res.username;
-      msg.innerHTML = `<span style="color:var(--green)">Valid: ${esc(res.username)}</span>`;
+      msg.innerHTML = `<span style="color:var(--emerald-hi)">Valid 24h SSID: ${esc(res.username)}</span>`;
     } else {
       msg.innerHTML = `<span style="color:var(--red)">${esc(res.error || 'Invalid token')}</span>`;
     }
@@ -1433,7 +2543,7 @@ async function testProxyInput(proxyId, srvId, msgId) {
       }),
     });
     if (res.ok) {
-      msg.innerHTML = `<span style="color:var(--green)">Ping OK: ${res.ping_ms} ms</span>`;
+      msg.innerHTML = `<span style="color:var(--emerald-hi)">Ping OK: ${res.ping_ms} ms</span>`;
     } else {
       msg.innerHTML = `<span style="color:var(--red)">Ping failed: ${esc(res.error || 'Unreachable')}</span>`;
     }
@@ -1442,32 +2552,41 @@ async function testProxyInput(proxyId, srvId, msgId) {
   }
 }
 
+function _buildBotCreateSpec(slot) {
+  const mode = document.getElementById(`cp${slot}Mode`).value;
+  const spec = {
+    username: document.getElementById(`cp${slot}User`).value.trim(),
+    account_mode: mode === 'cracked' ? 'cracked' : 'msa',
+    proxy_string: document.getElementById(`cp${slot}Proxy`).value.trim(),
+    start_now: true,
+  };
+  const handle = document.getElementById(`cp${slot}MsHandle`).value.trim();
+  if (handle) {
+    spec.ms_auth_handle = handle;
+  } else if (mode === 'refresh_token') {
+    spec.refresh_token = document.getElementById(`cp${slot}Rt`).value.trim();
+  } else if (mode === 'msa') {
+    spec.access_token = document.getElementById(`cp${slot}Tok`).value.trim();
+  } else if (mode === 'ms_device') {
+    throw new Error(`${slot}: Complete 1-Click Microsoft Sign-In first.`);
+  }
+  return spec;
+}
+
 async function submitCreatePair() {
   document.getElementById('cpErr').textContent = '';
   const srv = document.getElementById('cpServer').value.trim() || 'donutsmp.net';
-  const payload = {
-    name: document.getElementById('cpName').value.trim() || ('Farm Group ' + (pairsCache.length + 1)),
-    server_host: srv,
-    server_port: 25565,
-    leader: {
-      username: document.getElementById('cpLeaderUser').value.trim(),
-      account_mode: document.getElementById('cpLeaderMode').value,
-      access_token: document.getElementById('cpLeaderTok').value.trim(),
-      proxy_string: document.getElementById('cpLeaderProxy').value.trim(),
-      start_now: true,
-    },
-    worker: {
-      username: document.getElementById('cpWorkerUser').value.trim(),
-      account_mode: document.getElementById('cpWorkerMode').value,
-      access_token: document.getElementById('cpWorkerTok').value.trim(),
-      proxy_string: document.getElementById('cpWorkerProxy').value.trim(),
-      start_now: true,
-    },
-  };
   try {
+    const payload = {
+      name: document.getElementById('cpName').value.trim() || ('Farm Group ' + (pairsCache.length + 1)),
+      server_host: srv,
+      server_port: 25565,
+      leader: _buildBotCreateSpec('Leader'),
+      worker: _buildBotCreateSpec('Worker'),
+    };
     await api('/api/pairs', { method: 'POST', body: JSON.stringify(payload) });
     closeModal('createPairModal');
-    showToast('Farm Group created & bots starting headless!');
+    showToast('Farm Group created & bots launching headless!');
     await refreshAll();
   } catch (e) {
     document.getElementById('cpErr').textContent = e.message;
@@ -1597,7 +2716,6 @@ async function loadAdminData() {
     document.getElementById('admExpiryInfo').textContent = c.client_expires_at > 0
       ? `Current expiry: ${new Date(c.client_expires_at * 1000).toLocaleString()} (${formatExpiry(c.client_expires_at)})`
       : 'No expiry set (unlimited).';
-
     renderVaultFiles(files);
     botsCache = bdata.bots || [];
     renderAdminBots(botsCache);
@@ -1682,15 +2800,15 @@ function renderTelemetry(t) {
     const reasons = (b.risk_reasons || []).map(esc).join(' · ');
     const tag = b.unpaired ? '<span class="badge warn">OLD / NO PAIR</span> ' : '';
     const ctl = [
-      live ? `<button class="ghost sm" onclick="botAction('${esc(b.id)}','stop')">Stop</button>` : (b.suspended ? '' : `<button class="primary sm" onclick="botAction('${esc(b.id)}','start')">Start</button>`),
-      live ? `<button class="ghost sm" onclick="botAction('${esc(b.id)}','restart')">Restart</button>` : '',
+      live ? `<button class="ghost xs" onclick="botAction('${esc(b.id)}','stop')">Stop</button>` : (b.suspended ? '' : `<button class="primary xs" onclick="botAction('${esc(b.id)}','start')">Start</button>`),
+      live ? `<button class="ghost xs" onclick="botAction('${esc(b.id)}','restart')">Restart</button>` : '',
       b.suspended
-        ? `<button class="primary sm" onclick="botAction('${esc(b.id)}','resume')">Resume</button>`
-        : `<button class="ghost sm" onclick="botAction('${esc(b.id)}','suspend')">Suspend</button>`,
-      `<button class="stop-btn sm" onclick="botAction('${esc(b.id)}','kill')">Force Kill</button>`,
-      `<button class="stop-btn sm" onclick="deleteBotAdmin('${esc(b.id)}','${esc(b.username)}')">Delete</button>`,
-      live ? `<button class="ghost sm" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">Watch</button>` : '',
-      `<button class="ghost sm" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">→ ${nextMode}</button>`,
+        ? `<button class="primary xs" onclick="botAction('${esc(b.id)}','resume')">Resume</button>`
+        : `<button class="ghost xs" onclick="botAction('${esc(b.id)}','suspend')">Suspend</button>`,
+      `<button class="stop-btn xs" onclick="botAction('${esc(b.id)}','kill')">Force Kill</button>`,
+      `<button class="stop-btn xs" onclick="deleteBotAdmin('${esc(b.id)}','${esc(b.username)}')">Delete</button>`,
+      live ? `<button class="ghost xs" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">Watch</button>` : '',
+      `<button class="ghost xs" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">→ ${nextMode}</button>`,
     ].join(' ');
     const fpsCell = (() => {
       if (!live) return '<span class="badge neutral">—</span>';
@@ -1720,7 +2838,7 @@ function renderTelemetry(t) {
     <td>${o.pid}</td><td>${esc(o.kind)}</td><td>${esc(o.guessed_bot || '—')}</td>
     <td>${o.cpu_pct}%</td><td>${Math.round(o.rss_mb)} MB</td><td>${Math.round((o.uptime_s || 0) / 60)} min</td>
     <td style="font-family:var(--mono);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(o.cmd)}">${esc(o.cmd)}</td>
-    <td><button class="stop-btn sm" onclick="killOrphan(${o.pid})">Kill</button></td></tr>`).join('')
+    <td><button class="stop-btn xs" onclick="killOrphan(${o.pid})">Kill</button></td></tr>`).join('')
     : '<tr><td colspan="8" style="color:var(--muted)">None — every running process is a tracked instance.</td></tr>';
 }
 
@@ -1796,7 +2914,7 @@ async function uploadSchematic() {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
     });
     let data;
-    try { data = await res.json(); } catch (_) { data = { ok: false, error: `HTTP ${res.status} (server returned no JSON — session expired? sign in again)` }; }
+    try { data = await res.json(); } catch (_) { data = { ok: false, error: `HTTP ${res.status} (session expired? sign in again)` }; }
     if (data.ok) { msg.textContent = `Uploaded ${data.name} (${fmtSize(data.size_bytes)}) and synced to all bots.`; inp.value = ''; loadSchematics(); }
     else { msg.textContent = 'Upload failed: ' + (data.error || res.status); }
   } catch (e) { msg.textContent = 'Upload failed: ' + e.message; }
@@ -1860,11 +2978,8 @@ function closeAdminViewer() {
   }
   if (prevId) {
     const url = `/api/admin/stream/${encodeURIComponent(prevId)}/stop`;
-    if (navigator.sendBeacon) {
-      navigator.sendBeacon(url, '{}');
-    } else {
-      fetch(url, { method: 'POST', credentials: 'same-origin', body: '{}', keepalive: true }).catch(() => {});
-    }
+    if (navigator.sendBeacon) navigator.sendBeacon(url, '{}');
+    else fetch(url, { method: 'POST', credentials: 'same-origin', body: '{}', keepalive: true }).catch(() => {});
   }
 }
 
@@ -2046,11 +3161,11 @@ async function refreshDonutProbeStatus() {
     if (det) {
       const im = st.installed_mod || {};
       if (im.present && im.outdated) {
-        det.style.color = '#fca5a5';
-        det.textContent = `⚠ Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.95'} JAR in Global Mods (delete older JARs) before running!`;
+        det.style.color = '#fda4af';
+        det.textContent = `Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.96'} JAR in Global Mods (delete older JARs) before running!`;
       } else if (im.present && im.duplicate) {
-        det.style.color = '#fcd34d';
-        det.textContent = `⚠ Multiple Farm Engine JARs in Global Mods (${(im.jars || []).length} found) — keep ONLY the latest JAR!`;
+        det.style.color = '#fde68a';
+        det.textContent = `Multiple Farm Engine JARs in Global Mods (${(im.jars || []).length} found) — keep ONLY the latest JAR!`;
       } else {
         det.style.color = '';
         det.textContent = st.detail || '';
@@ -2182,7 +3297,7 @@ async function startSelfTest(pcPrismOnly) {
       method: 'POST',
       body: JSON.stringify({
         mode: document.getElementById('stMode').value,
-        tick_rate: parseInt(document.getElementById('stTickRate').value || '20', 10),
+        tick_rate: parseInt(document.getElementById('stTickRate').value || '120', 10),
         include_grimac: false,
         carve_cavity: document.getElementById('stCarve').checked,
         fast_shop: document.getElementById('stFastShop').checked,
@@ -2205,7 +3320,7 @@ async function triggerWorldAutoSetup(target) {
         target: target || 'auto',
         mode: document.getElementById('stMode').value,
         carve_cavity: document.getElementById('stCarve').checked,
-        tick_rate: parseInt(document.getElementById('stTickRate').value || '20', 10),
+        tick_rate: parseInt(document.getElementById('stTickRate').value || '120', 10),
         fast_shop: document.getElementById('stFastShop').checked,
       }),
     });
