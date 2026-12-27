@@ -62,6 +62,89 @@ ALERTS: da.DiscordAlertMonitor | None = None
 
 PENDING_MS_AUTH: dict[str, dict[str, Any]] = {}
 PENDING_MS_AUTH_TTL_S = 300.0
+SKIN_CACHE: dict[str, tuple[float, bytes]] = {}
+SKIN_CACHE_TTL_S = 1800.0
+
+
+def fetch_live_mc_skin_png(identifier: str, timeout: float = 8.0) -> bytes | None:
+    """
+    Fetches authentic 64x64 Minecraft player skin PNG bytes directly from official Mojang
+    session servers using the bot's verified UUID (from SSID / 90-day refresh token) or IGN,
+    with mc-heads.net fallback and 30-min in-memory cache (zero browser WebGL CORS issues!).
+    """
+    import urllib.request
+    key = re.sub(r"[^a-zA-Z0-9_-]", "", (identifier or "").strip()).lower()
+    if not key:
+        key = "mhf_steve"
+    now = time.time()
+    hit = SKIN_CACHE.get(key)
+    if hit and (now - hit[0]) < SKIN_CACHE_TTL_S:
+        return hit[1]
+
+    raw_uuid = ""
+    raw_ign = ""
+    if MANAGER is not None and identifier in MANAGER.bots:
+        b = MANAGER.bots[identifier]
+        u = re.sub(r"[^0-9a-fA-F]", "", str(b.cfg.get("uuid") or ""))
+        if len(u) == 32 and u != "0" * 32:
+            raw_uuid = u.lower()
+        raw_ign = str(b.cfg.get("username") or "").strip()
+    elif len(re.sub(r"[^0-9a-fA-F]", "", key)) == 32 and re.sub(r"[^0-9a-fA-F]", "", key) != "0" * 32:
+        raw_uuid = re.sub(r"[^0-9a-fA-F]", "", key).lower()
+    else:
+        raw_ign = re.sub(r"[^a-zA-Z0-9_]", "", (identifier or "").strip())
+
+    def _get(url: str) -> bytes | None:
+        try:
+            r = urllib.request.Request(url, headers={"User-Agent": "BuilderFleetSkinProxy/2.0"})
+            with urllib.request.urlopen(r, timeout=timeout) as resp:
+                if resp.status == 200:
+                    return resp.read()
+        except Exception:
+            return None
+        return None
+
+    # 1. If we only have IGN (no verified UUID yet), look up official Mojang UUID
+    if not raw_uuid and raw_ign and raw_ign.lower() not in ("steve", "mhf_steve", "alex"):
+        prof_b = _get(f"https://api.mojang.com/users/profiles/minecraft/{raw_ign}")
+        if prof_b:
+            try:
+                u = re.sub(r"[^0-9a-fA-F]", "", str(json.loads(prof_b.decode("utf-8")).get("id") or ""))
+                if len(u) == 32:
+                    raw_uuid = u.lower()
+            except Exception:
+                pass
+
+    png_bytes: bytes | None = None
+    # 2. Official Mojang sessionserver -> textures.minecraft.net skin PNG
+    if raw_uuid:
+        sess_b = _get(f"https://sessionserver.mojang.com/session/minecraft/profile/{raw_uuid}")
+        if sess_b:
+            try:
+                props = json.loads(sess_b.decode("utf-8")).get("properties") or []
+                for pr in props:
+                    if pr.get("name") == "textures" and pr.get("value"):
+                        tex_json = json.loads(base64.b64decode(pr["value"]).decode("utf-8"))
+                        skin_url = ((tex_json.get("textures") or {}).get("SKIN") or {}).get("url")
+                        if skin_url and str(skin_url).startswith(("http://textures.minecraft.net/", "https://textures.minecraft.net/")):
+                            png_bytes = _get(str(skin_url).replace("http://", "https://", 1))
+                            break
+            except Exception:
+                pass
+
+    # 3. Reliable fallback: mc-heads.net official skin mirror (works for UUID, IGN, and MHF_Steve!)
+    if not png_bytes:
+        target = raw_uuid or raw_ign or "MHF_Steve"
+        png_bytes = _get(f"https://mc-heads.net/skin/{target}")
+    if not png_bytes and target.lower() != "mhf_steve":
+        png_bytes = _get("https://mc-heads.net/skin/MHF_Steve")
+
+    if png_bytes and png_bytes.startswith(b"\x89PNG"):
+        if len(SKIN_CACHE) > 256:
+            SKIN_CACHE.clear()
+        SKIN_CACHE[key] = (now, png_bytes)
+        return png_bytes
+    return None
 
 CLIENT_ALLOWED_BOT_FIELDS = {
     "username", "access_token", "refresh_token", "ms_auth_handle", "account_mode",
@@ -979,6 +1062,20 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 tel_inst = next((x for x in (snap or {}).get("instances", []) if x.get("id") == bot.bot_id), None)
             res = grabber.stats(tel_inst=tel_inst, is_admin=is_admin)
             await send_json(writer, res if is_admin else sanitize_for_client(res))
+            return
+
+        if path.startswith("/api/skin/") and method == "GET":
+            ident = path[len("/api/skin/"):].strip("/")
+            if ident.lower().endswith(".png"):
+                ident = ident[:-4]
+            png = await asyncio.to_thread(fetch_live_mc_skin_png, ident)
+            if png:
+                await send_http_response(
+                    writer, 200, "OK", png, "image/png",
+                    extra_headers=[("Cache-Control", "public, max-age=1800")],
+                )
+            else:
+                await send_http_response(writer, 404, "Not Found", b"", "text/plain")
             return
 
         if path.startswith("/api/stream/") and path.endswith("/frame.jpg") and method == "GET":
