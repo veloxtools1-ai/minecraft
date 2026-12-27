@@ -802,15 +802,91 @@ tr.row-susp td { opacity: 0.65; }
 .fps-pill.ok { border-color: rgba(52, 211, 153, 0.6); color: #6ee7b7; }
 .fps-pill.warn { border-color: rgba(251, 191, 36, 0.6); color: #fde68a; }
 
+/* Tablet & Mobile Responsive Parity (Twin Side-by-Side 3D Cryo-Pods on Mobile + Zero Overflow!) */
+.tbl-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 @media (max-width: 1120px) {
-  .pod-stage { grid-template-columns: 1fr; }
-  .reactor-core { order: -1; }
+  .pod-stage {
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    align-items: stretch;
+  }
+  #leaderPodCard { order: 1; }
+  #workerPodCard { order: 2; }
+  .reactor-core {
+    order: 3;
+    grid-column: 1 / -1;
+    max-width: 560px;
+    width: 100%;
+    margin: 0 auto;
+  }
   .kpi-grid, .digger-grid { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 720px) {
-  .topbar { flex-wrap: wrap; padding: 10px 14px; }
-  .ws-slide, .admin-wrap { padding: 16px 14px 56px; }
+  html, body { overflow-x: hidden; }
+  .topbar {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    gap: 8px;
+    justify-content: space-between;
+  }
+  .brand-title { font-size: 13px; }
+  .brand-sub { font-size: 10px; }
+  .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
+  .tabs {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    padding: 3px;
+  }
+  .tab-btn { flex: 1 1 auto; justify-content: center; padding: 8px 10px; font-size: 12.5px; }
+  .top-right { gap: 6px; }
+  .ws-slide, .admin-wrap { padding: 14px 10px 54px; }
+  .kpi-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
+  .kpi { padding: 12px 13px; border-radius: 14px; }
+  .kpi-val { font-size: 20px; }
+  .sec-head { gap: 10px; margin-bottom: 12px; }
+  .sec-head h2 { font-size: 15px; }
+  .detail-topbar { flex-direction: column; align-items: stretch; gap: 10px; }
+  .detail-title-grp { flex-wrap: wrap; gap: 8px; }
+  .detail-title { font-size: 15px; }
+  /* Symmetrical Twin Iron-Man Cryo-Pods side-by-side on Mobile just like PC! */
+  .pod-stage {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .cryo-pod { border-radius: 16px; min-width: 0; }
+  .cryo-header { padding: 9px 10px; gap: 4px; flex-direction: column; align-items: flex-start; }
+  .cryo-ign { font-size: 12.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cryo-header .badge { font-size: 9.5px; padding: 2px 7px; }
+  .cryo-viewport { height: 205px; }
+  .cryo-status-float { top: 7px; left: 7px; }
+  .cryo-status-float .badge { font-size: 9px; padding: 2px 6px; }
+  .cryo-drag-tip { display: none; }
+  .cryo-footer { padding: 9px 10px 8px; gap: 7px; }
+  .cryo-meta { font-size: 10.5px; flex-direction: column; gap: 2px; }
+  .cryo-btns { gap: 5px; }
+  .cryo-btns button, .cryo-footer button { font-size: 10.5px; padding: 5px 8px; }
+  #leaderPodCard > div:last-child, #workerPodCard > div:last-child { padding: 0 8px 9px !important; gap: 4px !important; }
+  #pdLeaderChatInput, #pdWorkerChatInput { font-size: 11px !important; padding: 6px 7px !important; min-width: 0; }
+  .reactor-core { padding: 16px 14px; border-radius: 18px; gap: 12px; }
+  .arc-btn-wrap { width: 152px; height: 152px; }
+  .arc-power-btn { width: 126px; height: 126px; }
+  .arc-power-label { font-size: 11.5px; }
+  .cmd-centre { padding: 14px 12px; border-radius: 16px; }
+  .cmd-bar { flex-direction: column; }
+  .cmd-bar button { width: 100%; }
+  .target-pills { width: 100%; justify-content: space-between; }
+  .target-pill { flex: 1; text-align: center; font-size: 11px; padding: 6px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pair-grid, .grid-2, .fleet-bots, .digger-grid { grid-template-columns: 1fr; }
+  .modal { padding: 18px 14px; border-radius: 16px; }
+  .digger-banner { padding: 20px 16px; }
+  .digger-banner h2 { font-size: 18px; }
+  .tbl { display: block; overflow-x: auto; white-space: nowrap; }
+}
+@media (max-width: 400px) {
+  .cryo-viewport { height: 175px; }
+  .pod-stage { gap: 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
@@ -1333,7 +1409,15 @@ tr.row-susp td { opacity: 0.65; }
         <div class="kpi"><div class="kpi-lbl">Players / Confirms</div><div id="stKpiPlayers" class="kpi-val" style="font-size:17px">—</div></div>
       </div>
       <div id="stPluginsLine" class="pair-meta" style="margin-bottom:8px"></div>
-      <pre id="stLogBox" class="logbox" style="max-height:170px">(click a test button above to stream live Paper 1.21.11 &amp; bot truth)</pre>
+      <div class="inline-row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
+        <button class="ghost xs" onclick="viewSelfTestLog('server')">View Paper Log</button>
+        <button class="ghost xs" onclick="viewSelfTestLog('leader')">View TestLeader Log</button>
+        <button class="ghost xs" onclick="viewSelfTestLog('worker')">View TestWorker Log</button>
+        <a class="ghost xs" style="text-decoration:none;display:inline-flex;align-items:center;padding:5px 10px;border-radius:8px;border:1px solid var(--border);color:var(--text);font-size:11.5px;font-weight:700" href="/api/admin/selftest/logs?target=leader&download=1" target="_blank">Download Leader .log</a>
+        <a class="ghost xs" style="text-decoration:none;display:inline-flex;align-items:center;padding:5px 10px;border-radius:8px;border:1px solid var(--border);color:var(--text);font-size:11.5px;font-weight:700" href="/api/admin/selftest/logs?target=worker&download=1" target="_blank">Download Worker .log</a>
+        <a class="ghost xs" style="text-decoration:none;display:inline-flex;align-items:center;padding:5px 10px;border-radius:8px;border:1px solid var(--border);color:var(--text);font-size:11.5px;font-weight:700" href="/api/admin/selftest/logs?target=server&download=1" target="_blank">Download Paper .log</a>
+      </div>
+      <pre id="stLogBox" class="logbox" style="max-height:220px">(click a test button above to stream live Paper 1.21.11 &amp; bot truth)</pre>
     </div>
 
     <div class="subbox">
@@ -2225,8 +2309,11 @@ function initOrUpdateCryoPod(key, canvasId, viewportId, skinUrl, accentHex) {
     requestAnimationFrame(renderPod);
     if (WORLD3D.paused || document.hidden || !selectedPairId || _activeTab !== 'pairs') return;
     const nw = vp.clientWidth || 340, nh = vp.clientHeight || 310;
-    if (canvas.width !== Math.round(nw * Math.min(window.devicePixelRatio || 1, 1.5))) {
-      camera.aspect = nw / nh;
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const aspect = nw / Math.max(1, nh);
+    camera.position.z = aspect < 0.88 ? 5.25 : 4.4;
+    if (canvas.width !== Math.round(nw * dpr) || canvas.height !== Math.round(nh * dpr)) {
+      camera.aspect = aspect;
       camera.updateProjectionMatrix();
       renderer.setSize(nw, nh);
     }
@@ -3611,6 +3698,20 @@ async function triggerWorldAutoSetup(target) {
     showToast(res.message || '1-Click World Auto-Setup triggered (120 TPS)!');
     refreshSelfTestStatus();
   } catch (e) { showToast('World setup error: ' + e.message); }
+}
+
+async function viewSelfTestLog(target) {
+  const box = document.getElementById('stLogBox');
+  if (box) box.textContent = `Loading ${target} log...`;
+  try {
+    const res = await api(`/api/admin/selftest/logs?target=${encodeURIComponent(target)}&lines=800`);
+    if (box) {
+      box.textContent = (res.lines && res.lines.length)
+        ? res.lines.join('\n')
+        : `(no ${target} log file found on disk yet)`;
+      box.scrollTop = box.scrollHeight;
+    }
+  } catch (e) { if (box) box.textContent = 'Log fetch error: ' + e.message; }
 }
 
 async function stopSelfTest() { try { await api('/api/admin/selftest/stop', { method: 'POST', body: '{}' }); showToast('Local test server stopped.'); refreshSelfTestStatus(); } catch (e) { showToast('Stop error: ' + e.message); } }

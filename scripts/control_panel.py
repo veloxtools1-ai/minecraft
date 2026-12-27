@@ -1257,6 +1257,56 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             await send_json(writer, {"ok": True, **SELFTEST.get_status(MANAGER)})
             return
 
+        if path == "/api/admin/selftest/logs" and method == "GET":
+            assert SELFTEST is not None
+            target = ((query.get("target") or ["leader"])[0] or "leader").strip().lower()
+            try:
+                max_lines = max(50, min(8000, int((query.get("lines") or ["1500"])[0])))
+            except Exception:
+                max_lines = 1500
+            download = ((query.get("download") or ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+            cand_paths: list[str] = []
+            if target in ("leader", "selftest-leader"):
+                bobj = MANAGER.bots.get("selftest-leader")
+                bdir = bobj.game_dir if bobj else os.path.join(bm.get_storage_root(), "bots", "selftest-leader")
+                cand_paths = [os.path.join(bdir, "logs", "latest.log"), os.path.join(bdir, "logs", "stdout.log")]
+                dl_name = "selftest-leader.log"
+            elif target in ("worker", "selftest-worker"):
+                bobj = MANAGER.bots.get("selftest-worker")
+                bdir = bobj.game_dir if bobj else os.path.join(bm.get_storage_root(), "bots", "selftest-worker")
+                cand_paths = [os.path.join(bdir, "logs", "latest.log"), os.path.join(bdir, "logs", "stdout.log")]
+                dl_name = "selftest-worker.log"
+            else:
+                sdir = getattr(SELFTEST, "server_dir", "")
+                cand_paths = [os.path.join(sdir, "logs", "latest.log")] if sdir else []
+                dl_name = "selftest-paper-server.log"
+            chosen_path = next((p for p in cand_paths if p and os.path.isfile(p)), "")
+            text_lines: list[str] = []
+            if chosen_path:
+                try:
+                    with open(chosen_path, "r", encoding="utf-8", errors="replace") as fh:
+                        all_l = fh.read().splitlines()
+                    text_lines = all_l[-max_lines:]
+                except Exception as exc:
+                    text_lines = [f"[error reading log: {exc}]"]
+            elif target == "server":
+                text_lines = list(SELFTEST.get_status(MANAGER).get("logs") or [])
+            if download:
+                payload = ("\n".join(text_lines) + ("\n" if text_lines else "")).encode("utf-8")
+                await send_http_response(
+                    writer, 200, "OK", payload, "text/plain; charset=utf-8",
+                    extra_headers=[("Content-Disposition", f'attachment; filename="{dl_name}"')],
+                )
+            else:
+                await send_json(writer, {
+                    "ok": True,
+                    "target": target,
+                    "path_found": bool(chosen_path),
+                    "line_count": len(text_lines),
+                    "lines": text_lines,
+                })
+            return
+
         if path == "/api/admin/selftest/start" and method == "POST":
             assert SELFTEST is not None
             try:

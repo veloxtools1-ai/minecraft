@@ -615,8 +615,8 @@ class RenderTelemetrySampler:
 
         # Per-PID previous (wall_t, cpu_sec) for exact per-process CPU% delta
         self._pid_cpu_hist: dict[int, tuple[float, float]] = {}
-        # Per-bot previous (ts_ms, module_tick) for effective Bot TPS
-        self._bot_tick_hist: dict[str, tuple[int, int, float]] = {}
+        # Per-bot previous (ts_ms, module_tick, last_measured_tps) for effective Bot TPS
+        self._bot_tick_hist: dict[str, tuple[int, int, float | None]] = {}
         # Sustained condition onset timestamps per bot_id so transient spikes NEVER cause false AT RISK!
         self._crit_since: dict[str, float] = {}
         self._warn_since: dict[str, float] = {}
@@ -778,14 +778,15 @@ class RenderTelemetrySampler:
             dt_s = (ts_ms - p_ts) / 1000.0
             dtick = mtick_i - p_tick
             if dt_s >= 2.0 and dtick >= 0:
-                tps = round(max(0.0, min(20.5, dtick / dt_s)), 1)
+                # Allow real high-TPS local tests (60-120+ TPS) to report true measured TPS instead of clamping at 20.5!
+                tps = round(max(0.0, min(240.0, dtick / dt_s)), 1)
                 self._bot_tick_hist[bot_id] = (ts_ms, mtick_i, tps)
             elif dt_s < 0 or dtick < 0:
-                self._bot_tick_hist[bot_id] = (ts_ms, mtick_i, 20.0)
+                self._bot_tick_hist[bot_id] = (ts_ms, mtick_i, None)
             else:
                 tps = p_tps
         else:
-            self._bot_tick_hist[bot_id] = (ts_ms, mtick_i, 20.0)
+            self._bot_tick_hist[bot_id] = (ts_ms, mtick_i, None)
         return tps, age_s
 
     def collect_full_snapshot(
