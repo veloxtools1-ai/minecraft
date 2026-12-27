@@ -3,575 +3,585 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>BUILDER — Farm Fleet Control</title>
+<title>BUILDER — Minecraft Farm Fleet Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Silkscreen:wght@400;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
 :root {
-  --bg: #050811;
-  --bg-2: #090e1c;
-  --glass: linear-gradient(155deg, rgba(24, 35, 58, 0.72), rgba(11, 17, 30, 0.64));
-  --glass-strong: linear-gradient(155deg, rgba(28, 41, 68, 0.84), rgba(12, 18, 32, 0.80));
-  --glass-soft: rgba(255, 255, 255, 0.045);
-  --glass-hover: rgba(255, 255, 255, 0.085);
-  --specular: rgba(255, 255, 255, 0.14);
-  --border: rgba(148, 184, 255, 0.16);
-  --border-hi: rgba(148, 210, 255, 0.34);
-  --text: #eef4ff;
-  --muted: #93a6c6;
-  --accent: #38bdf8;
-  --accent-2: #6366f1;
+  --bg: #07090f;
+  --obsidian: rgba(13, 17, 27, 0.78);
+  --obsidian-solid: rgba(12, 16, 26, 0.90);
+  --slot-bg: rgba(7, 10, 18, 0.76);
+  --bevel-top: rgba(255, 255, 255, 0.16);
+  --bevel-bot: rgba(0, 0, 0, 0.65);
+  --border: rgba(134, 239, 172, 0.22);
+  --border-diamond: rgba(56, 224, 245, 0.32);
+  --border-subtle: rgba(148, 163, 184, 0.22);
+  --text: #f1f5f9;
+  --muted: #94a9c4;
+  --emerald: #22c55e;
+  --emerald-hi: #4ade80;
+  --emerald-dk: #15803d;
   --diamond: #22d3ee;
-  --emerald: #10b981;
-  --emerald-hi: #34d399;
-  --green: #10b981;
-  --green-bg: rgba(16, 185, 129, 0.16);
+  --diamond-hi: #67e8f9;
+  --diamond-dk: #0891b2;
+  --gold: #facc15;
   --amber: #f59e0b;
-  --amber-bg: rgba(245, 158, 11, 0.16);
-  --red: #f43f5e;
-  --red-bg: rgba(244, 63, 94, 0.16);
-  --blue-bg: rgba(56, 189, 248, 0.16);
-  --purple: #a855f7;
-  --purple-bg: rgba(168, 85, 247, 0.16);
-  --radius: 16px;
-  --radius-sm: 10px;
+  --redstone: #ef4444;
+  --redstone-hi: #f87171;
+  --amethyst: #c084fc;
+  --green: #22c55e;
+  --red: #ef4444;
+  --accent: #22d3ee;
+  --font-px: 'Silkscreen', 'Courier New', monospace;
+  --font-ui: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --font: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 * { box-sizing: border-box; }
-html, body {
+html { scroll-behavior: smooth; }
+body {
   margin: 0;
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font);
+  font-family: var(--font-ui);
   font-size: 14px;
   min-height: 100vh;
   overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
-a { color: var(--accent); text-decoration: none; transition: color 0.18s var(--ease); }
-a:hover { color: #7dd3fc; }
+a { color: var(--diamond-hi); text-decoration: none; transition: color 0.16s var(--ease); }
+a:hover { color: #a5f3fc; text-decoration: underline; }
 
-/* Animated Liquid-Glass Ambient Background */
-.ambient-canvas {
+/* Real Three.js 3D WebGL Background Canvas */
+#mc3dCanvas {
   position: fixed;
   inset: 0;
+  width: 100vw;
+  height: 100vh;
   z-index: 0;
   pointer-events: none;
-  overflow: hidden;
-  background:
-    radial-gradient(1200px 700px at 12% -10%, rgba(16, 185, 129, 0.15), transparent 60%),
-    radial-gradient(1000px 650px at 88% 8%, rgba(56, 189, 248, 0.16), transparent 62%),
-    radial-gradient(900px 600px at 52% 105%, rgba(99, 102, 241, 0.14), transparent 60%),
-    linear-gradient(180deg, #050811 0%, #070c18 55%, #050811 100%);
+  display: block;
 }
-.ambient-orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(85px);
-  opacity: 0.42;
-  will-change: transform;
-}
-.orb-1 {
-  width: 440px; height: 440px;
-  top: -120px; left: -90px;
-  background: radial-gradient(circle, rgba(16, 185, 129, 0.42), transparent 70%);
-  animation: driftOrb1 22s ease-in-out infinite alternate;
-}
-.orb-2 {
-  width: 520px; height: 520px;
-  top: 10%; right: -140px;
-  background: radial-gradient(circle, rgba(34, 211, 238, 0.36), transparent 70%);
-  animation: driftOrb2 26s ease-in-out infinite alternate;
-}
-.orb-3 {
-  width: 420px; height: 420px;
-  bottom: -140px; left: 36%;
-  background: radial-gradient(circle, rgba(99, 102, 241, 0.34), transparent 70%);
-  animation: driftOrb3 28s ease-in-out infinite alternate;
-}
-.ambient-grid {
-  position: absolute;
+.mc-vignette {
+  position: fixed;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(148, 184, 255, 0.03) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(148, 184, 255, 0.03) 1px, transparent 1px);
-  background-size: 44px 44px;
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 30%, transparent 100%);
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 75% 60% at 50% 15%, transparent 35%, rgba(5, 7, 13, 0.62) 100%),
+    linear-gradient(180deg, rgba(5, 7, 13, 0.36) 0%, transparent 22%, rgba(5, 7, 13, 0.55) 100%);
+}
+#authView, #appView, .modal-bg, .toast, .depth-hud { position: relative; z-index: 3; }
+
+/* Crisp Pixel-Art Minecraft Sprites */
+.mc-px {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
 }
 
-@keyframes driftOrb1 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(70px, 45px, 0) scale(1.12); } }
-@keyframes driftOrb2 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(-65px, 55px, 0) scale(1.08); } }
-@keyframes driftOrb3 { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(40px, -50px, 0) scale(1.15); } }
-@keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes floatPickaxe { 0%, 100% { transform: translateY(0px) rotate(-6deg); } 50% { transform: translateY(-10px) rotate(-1deg); } }
-@keyframes sheenSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(220%); } }
-@keyframes pulseRing { 0%, 100% { box-shadow: 0 0 0 0 rgba(34, 211, 238, 0.28); } 50% { box-shadow: 0 0 0 10px rgba(34, 211, 238, 0); } }
+/* Minecraft Pixel Typography Utilities */
+.px-font { font-family: var(--font-px); letter-spacing: 0.4px; }
 
-#authView, #appView, .modal-bg, .toast { position: relative; z-index: 2; }
-
-/* Inline Minecraft SVG Icons */
-.mc-ico { display: inline-block; vertical-align: middle; flex-shrink: 0; }
-
-/* Controls & Inputs */
-button, input, select { font-family: inherit; font-size: 13px; }
+/* Tactile Minecraft 3D Beveled Buttons */
+button, input, select { font-family: var(--font-ui); font-size: 13px; }
 button {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border: 1px solid var(--border);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.03));
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 6px;
+  font-weight: 700;
   color: var(--text);
-  border-radius: var(--radius-sm);
-  padding: 8px 14px;
-  font-weight: 600;
-  backdrop-filter: blur(12px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  transition: transform 0.16s var(--ease), background 0.18s var(--ease), border-color 0.18s var(--ease), box-shadow 0.2s var(--ease);
+  background: linear-gradient(180deg, rgba(48, 59, 82, 0.92), rgba(28, 35, 52, 0.94));
+  border: 2px solid rgba(148, 163, 184, 0.28);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.48),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+  transition: transform 0.12s var(--ease), box-shadow 0.14s var(--ease), border-color 0.16s var(--ease), filter 0.14s var(--ease);
 }
 button:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.055));
-  border-color: var(--border-hi);
+  border-color: rgba(103, 232, 249, 0.62);
+  filter: brightness(1.1);
   transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 20px rgba(0, 0, 0, 0.26);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.48),
+    0 8px 20px rgba(0, 0, 0, 0.45);
 }
-button:active:not(:disabled) { transform: translateY(0) scale(0.98); }
+button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.55),
+    0 1px 4px rgba(0, 0, 0, 0.35);
+}
 button:focus-visible, input:focus-visible, select:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--diamond);
   outline-offset: 2px;
 }
 button.primary {
-  background: linear-gradient(135deg, #0ea5e9, #3b82f6 55%, #6366f1);
-  border-color: rgba(125, 211, 252, 0.45);
-  color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 6px 18px rgba(14, 165, 233, 0.28);
-}
-button.primary:hover:not(:disabled) {
-  background: linear-gradient(135deg, #38bdf8, #2563eb 55%, #4f46e5);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.36), 0 10px 24px rgba(56, 189, 248, 0.36);
+  background: linear-gradient(180deg, #06b6d4, #0284c7);
+  border-color: #67e8f9;
+  color: #031520;
+  font-family: var(--font-px);
+  font-size: 11px;
+  text-transform: uppercase;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.42),
+    inset 0 -3px 0 rgba(7, 89, 133, 0.85),
+    0 6px 18px rgba(6, 182, 212, 0.32);
 }
 button.start-btn {
-  background: linear-gradient(135deg, #10b981, #059669);
-  border-color: rgba(110, 231, 183, 0.55);
-  color: #02140d;
-  font-weight: 800;
-  padding: 9px 16px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 8px 22px rgba(16, 185, 129, 0.32);
-}
-button.start-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #34d399, #10b981);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 10px 26px rgba(16, 185, 129, 0.42);
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  border-color: #86efac;
+  color: #031f0d;
+  font-family: var(--font-px);
+  font-size: 11.5px;
+  padding: 10px 17px;
+  text-transform: uppercase;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.45),
+    inset 0 -4px 0 rgba(20, 83, 45, 0.9),
+    0 6px 22px rgba(34, 197, 94, 0.38);
 }
 button.stop-btn {
-  background: linear-gradient(135deg, #f43f5e, #dc2626);
-  border-color: rgba(253, 164, 175, 0.45);
+  background: linear-gradient(180deg, #f87171, #dc2626);
+  border-color: #fca5a5;
   color: #fff;
-  font-weight: 700;
-  padding: 9px 16px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 20px rgba(244, 63, 94, 0.28);
-}
-button.stop-btn:hover:not(:disabled) {
-  background: linear-gradient(135deg, #fb7185, #e11d48);
+  font-family: var(--font-px);
+  font-size: 11px;
+  padding: 10px 16px;
+  text-transform: uppercase;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -4px 0 rgba(127, 29, 29, 0.9),
+    0 6px 20px rgba(239, 68, 68, 0.34);
 }
 button.ghost {
-  background: rgba(255, 255, 255, 0.03);
-  border-color: rgba(148, 184, 255, 0.16);
-  color: var(--muted);
-  box-shadow: none;
+  background: rgba(15, 21, 35, 0.72);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), inset 0 -2px 0 rgba(0, 0, 0, 0.45);
 }
 button.ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text);
+  color: #fff;
+  background: rgba(30, 41, 64, 0.88);
+  border-color: rgba(103, 232, 249, 0.5);
 }
 button.ms-btn {
-  background: linear-gradient(135deg, rgba(14, 165, 233, 0.22), rgba(16, 185, 129, 0.22));
-  border-color: rgba(56, 189, 248, 0.42);
-  color: #e0f2fe;
+  background: linear-gradient(180deg, #10b981, #047857);
+  border-color: #6ee7b7;
+  color: #ecfdf5;
+  font-family: var(--font-px);
+  font-size: 11px;
 }
-button.sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
-button.xs { padding: 3px 8px; font-size: 11px; border-radius: 7px; }
-button:disabled { opacity: 0.42; cursor: not-allowed; }
+button.sm { padding: 7px 12px; font-size: 11.5px; }
+button.xs { padding: 4px 8px; font-size: 11px; border-width: 1.5px; font-family: var(--font-ui); text-transform: none; }
+button:disabled { opacity: 0.42; cursor: not-allowed; transform: none; }
 
 input, select {
   width: 100%;
   padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(148, 184, 255, 0.18);
-  background: rgba(5, 9, 18, 0.72);
+  border-radius: 6px;
+  border: 2px solid rgba(100, 116, 139, 0.35);
+  background: var(--slot-bg);
   color: var(--text);
   outline: none;
-  transition: border-color 0.18s var(--ease), box-shadow 0.18s var(--ease), background 0.18s var(--ease);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+  transition: border-color 0.16s var(--ease), box-shadow 0.16s var(--ease);
 }
 input:focus, select:focus {
-  border-color: var(--accent);
-  background: rgba(7, 12, 24, 0.92);
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+  border-color: var(--diamond);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65), 0 0 0 3px rgba(34, 211, 238, 0.18);
 }
-select option { background: #0c1322; color: var(--text); }
-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+select option { background: #0c1220; color: var(--text); }
+label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
 
-/* Glass Panel Base */
-.glass-panel {
-  background: var(--glass);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid var(--border);
+/* Minecraft Obsidian Beveled Panel Base */
+.mc-panel {
+  background: var(--obsidian);
+  border: 2px solid rgba(148, 163, 184, 0.24);
+  border-radius: 12px;
   box-shadow:
-    inset 0 1px 0 var(--specular),
-    0 18px 44px rgba(0, 0, 0, 0.36);
+    inset 0 2px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.55),
+    0 18px 42px rgba(0, 0, 0, 0.52);
+  transition: transform 0.22s var(--ease), border-color 0.22s var(--ease), box-shadow 0.22s var(--ease);
+}
+
+/* Scroll Reveal Animations */
+.reveal {
+  opacity: 0;
+  transform: translateY(18px) scale(0.985);
+  transition: opacity 0.45s var(--ease), transform 0.45s var(--ease);
+}
+.reveal.in {
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
 /* Auth Gate */
-.auth-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 100vh;
-  padding: 24px;
-}
+.auth-wrap { display: flex; align-items: center; justify-content: center; min-height: 100vh; padding: 24px; }
 .auth-box {
   width: 100%;
-  max-width: 420px;
-  border-radius: 22px;
+  max-width: 440px;
   padding: 32px 28px;
-  background: var(--glass-strong);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(148, 197, 255, 0.22);
+  background: var(--obsidian-solid);
+  backdrop-filter: blur(14px);
+  border: 2px solid rgba(74, 222, 128, 0.4);
+  border-radius: 14px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.2),
-    0 28px 70px rgba(0, 0, 0, 0.55);
-  animation: fadeSlideUp 0.45s var(--ease);
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.65),
+    0 28px 70px rgba(0, 0, 0, 0.65),
+    0 0 40px rgba(34, 197, 94, 0.14);
 }
-.auth-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-.auth-box h1 { margin: 0; font-size: 20px; letter-spacing: 0.4px; font-weight: 800; }
-.auth-box p { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.auth-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.auth-box h1 { margin: 0; font-family: var(--font-px); font-size: 19px; color: #f8fafc; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.8); }
+.auth-box p { margin: 0 0 20px; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 .field { margin-bottom: 14px; }
-.err { color: #fda4af; font-size: 12px; margin-top: 8px; min-height: 16px; }
-.ok-msg { color: #6ee7b7; font-size: 12px; margin-top: 8px; }
+.err { color: #fda4af; font-size: 12px; margin-top: 8px; min-height: 16px; font-weight: 600; }
 
-/* Liquid-Glass Topbar */
+/* Topbar (Morphs on Scroll!) */
 .topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 11px 24px;
-  background: rgba(8, 13, 25, 0.72);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border-bottom: 1px solid rgba(148, 197, 255, 0.14);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.04), 0 8px 30px rgba(0, 0, 0, 0.28);
+  padding: 13px 26px;
+  background: rgba(9, 13, 22, 0.80);
+  backdrop-filter: blur(14px);
+  border-bottom: 2px solid rgba(74, 222, 128, 0.24);
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.55), 0 10px 28px rgba(0, 0, 0, 0.42);
   position: sticky;
   top: 0;
-  z-index: 25;
+  z-index: 30;
+  transition: padding 0.22s var(--ease), border-color 0.25s var(--ease), background 0.22s var(--ease);
 }
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  font-weight: 800;
-  letter-spacing: 0.8px;
-  font-size: 15px;
+.topbar.scrolled {
+  padding: 8px 26px;
+  background: rgba(7, 10, 18, 0.92);
+  border-bottom-color: rgba(34, 211, 238, 0.44);
 }
+.brand { display: flex; align-items: center; gap: 12px; }
 .brand-mark {
-  width: 34px;
-  height: 34px;
-  border-radius: 11px;
-  background: linear-gradient(145deg, rgba(16, 185, 129, 0.28), rgba(56, 189, 248, 0.28));
-  border: 1px solid rgba(110, 231, 183, 0.38);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px rgba(16, 185, 129, 0.22);
+  width: 40px; height: 40px;
+  border-radius: 8px;
+  background: linear-gradient(145deg, rgba(34, 197, 94, 0.26), rgba(6, 182, 212, 0.22));
+  border: 2px solid rgba(74, 222, 128, 0.55);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 0 rgba(0, 0, 0, 0.5), 0 0 18px rgba(34, 197, 94, 0.22);
   display: grid;
   place-items: center;
 }
-.brand-sub {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  color: var(--muted);
-  text-transform: uppercase;
-  display: block;
-  margin-top: -2px;
-}
+.brand-name { font-family: var(--font-px); font-size: 16px; color: #f8fafc; text-shadow: 0 2px 0 #000; display: block; line-height: 1.1; }
+.brand-sub { font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; color: var(--emerald-hi); text-transform: uppercase; display: block; }
 
-/* Segmented Liquid-Glass Tab Pill */
+/* Minecraft Inventory-Hotbar Style Tab Switcher */
 .tabs {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 14px;
-  background: rgba(5, 9, 18, 0.62);
-  border: 1px solid rgba(148, 184, 255, 0.16);
-  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.35);
+  gap: 6px;
+  padding: 5px;
+  border-radius: 10px;
+  background: rgba(5, 8, 15, 0.85);
+  border: 2px solid rgba(100, 116, 139, 0.35);
+  box-shadow: inset 0 3px 8px rgba(0, 0, 0, 0.7);
 }
 .tab-btn {
-  position: relative;
-  background: transparent;
-  border: 1px solid transparent;
+  background: rgba(20, 27, 42, 0.65);
+  border: 2px solid transparent;
   color: var(--muted);
-  padding: 7px 16px;
-  border-radius: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  box-shadow: none;
-  backdrop-filter: none;
+  padding: 8px 16px;
+  border-radius: 7px;
+  font-family: var(--font-px);
+  font-size: 12px;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.4);
+  transform: none !important;
 }
 .tab-btn:hover:not(:disabled) {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.05);
-  border-color: transparent;
-  transform: none;
-  box-shadow: none;
+  color: #fff;
+  background: rgba(34, 46, 70, 0.82);
+  border-color: rgba(148, 163, 184, 0.32);
 }
 .tab-btn.active {
   color: #fff;
-  background: linear-gradient(145deg, rgba(56, 189, 248, 0.26), rgba(16, 185, 129, 0.22));
-  border-color: rgba(125, 211, 252, 0.36);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 16px rgba(14, 165, 233, 0.22);
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.34), rgba(16, 185, 129, 0.22));
+  border-color: #4ade80;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.26),
+    inset 0 -3px 0 rgba(6, 78, 59, 0.85),
+    0 0 18px rgba(34, 197, 94, 0.26);
+}
+.tab-btn#tabDigger.active {
+  background: linear-gradient(180deg, rgba(34, 211, 238, 0.34), rgba(6, 182, 212, 0.22));
+  border-color: #67e8f9;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -3px 0 rgba(14, 116, 144, 0.85),
+    0 0 18px rgba(34, 211, 238, 0.28);
 }
 .tab-pill-soon {
+  font-family: var(--font-px);
   font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
   padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(34, 211, 238, 0.18);
+  border-radius: 4px;
+  background: rgba(34, 211, 238, 0.22);
   color: #67e8f9;
-  border: 1px solid rgba(34, 211, 238, 0.32);
+  border: 1px solid rgba(103, 232, 249, 0.45);
 }
 
 .top-right { display: flex; align-items: center; gap: 10px; }
 .role-pill {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.6px;
-  text-transform: uppercase;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--blue-bg);
-  color: #7dd3fc;
-  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-family: var(--font-px);
+  font-size: 10px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(34, 211, 238, 0.16);
+  color: #67e8f9;
+  border: 1.5px solid rgba(34, 211, 238, 0.45);
 }
 .role-pill.admin {
-  background: var(--amber-bg);
-  color: #fde68a;
-  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(250, 204, 21, 0.16);
+  color: #fde047;
+  border-color: rgba(250, 204, 21, 0.5);
 }
 
-/* Main Workspace Container */
-.wrap { max-width: 1320px; margin: 0 auto; padding: 24px; }
-.view-pane { animation: fadeSlideUp 0.32s var(--ease); }
+/* Floating Scroll Depth Coordinate Badge */
+.depth-hud {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  background: rgba(8, 12, 20, 0.82);
+  border: 1.5px solid rgba(74, 222, 128, 0.35);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: #cbd5e1;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+}
+.depth-hud strong { color: var(--emerald-hi); font-family: var(--font-px); font-size: 11px; }
+
+/* Main Container */
+.wrap { max-width: 1340px; margin: 0 auto; padding: 26px 24px 64px; }
 
 /* KPI Strip */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 22px;
-}
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; margin-bottom: 24px; }
 .kpi {
   position: relative;
   overflow: hidden;
-  border-radius: var(--radius);
-  padding: 15px 17px;
-  background: var(--glass);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 var(--specular), 0 12px 30px rgba(0, 0, 0, 0.25);
-  transition: transform 0.22s var(--ease), border-color 0.22s var(--ease);
+  border-radius: 12px;
+  padding: 16px 18px;
+  background: var(--obsidian);
+  border: 2px solid rgba(148, 163, 184, 0.22);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.10), inset 0 -3px 0 rgba(0, 0, 0, 0.55), 0 12px 28px rgba(0, 0, 0, 0.4);
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease);
+  transform-style: preserve-3d;
 }
-.kpi:hover { transform: translateY(-2px); border-color: var(--border-hi); }
+.kpi:hover { border-color: rgba(74, 222, 128, 0.52); }
 .kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.kpi-lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); font-weight: 700; }
-.kpi-val { font-size: 24px; font-weight: 800; margin-top: 6px; letter-spacing: -0.3px; }
-.kpi-sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.kpi-lbl { font-family: var(--font-px); font-size: 10.5px; color: var(--muted); text-transform: uppercase; }
+.kpi-val { font-family: var(--font-px); font-size: 23px; margin-top: 8px; color: #f8fafc; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.75); }
+.kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; font-weight: 500; }
 
 /* Section Header */
-.sec-head {
+.sec-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
+.sec-head h2 {
+  margin: 0;
+  font-family: var(--font-px);
+  font-size: 16px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
-  gap: 12px;
-  flex-wrap: wrap;
+  gap: 10px;
+  color: #f8fafc;
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.8);
 }
-.sec-head h2 { margin: 0; font-size: 18px; font-weight: 800; display: flex; align-items: center; gap: 9px; }
 
-/* Farm Pair Cards */
-.pair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(510px, 1fr)); gap: 18px; }
+/* Farm Group Cards */
+.pair-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(520px, 1fr)); gap: 20px; }
 .pair-card {
   position: relative;
-  background: var(--glass);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  border: 1px solid var(--border);
-  border-radius: 18px;
+  background: var(--obsidian);
+  border: 2px solid rgba(100, 116, 139, 0.30);
+  border-radius: 14px;
   padding: 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: inset 0 1px 0 var(--specular), 0 16px 40px rgba(0, 0, 0, 0.34);
-  transition: transform 0.24s var(--ease), border-color 0.24s var(--ease), box-shadow 0.24s var(--ease);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.11),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.6),
+    0 18px 42px rgba(0, 0, 0, 0.48);
+  transition: transform 0.22s var(--ease), border-color 0.22s var(--ease), box-shadow 0.22s var(--ease);
 }
 .pair-card:hover {
-  border-color: var(--border-hi);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 22px 48px rgba(0, 0, 0, 0.42);
+  border-color: rgba(74, 222, 128, 0.55);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.15),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.6),
+    0 24px 52px rgba(0, 0, 0, 0.55),
+    0 0 26px rgba(34, 197, 94, 0.12);
 }
 .pair-card.alert {
-  border-color: rgba(244, 63, 94, 0.65);
-  box-shadow: inset 0 1px 0 rgba(253, 164, 175, 0.24), 0 18px 44px rgba(244, 63, 94, 0.14);
+  border-color: rgba(248, 113, 113, 0.72);
+  box-shadow: inset 0 2px 0 rgba(254, 202, 202, 0.2), inset 0 -4px 0 rgba(127, 29, 29, 0.7), 0 18px 44px rgba(239, 68, 68, 0.18);
 }
 .pair-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.pair-title { font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
-.pair-meta { font-size: 12px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+.pair-title { font-family: var(--font-px); font-size: 15px; display: flex; align-items: center; gap: 9px; color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.8); }
+.pair-meta { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
 
-/* Step Guide Ribbon */
+/* Guided 3-Step Minecraft Quest Bar */
 .step-ribbon {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex-wrap: wrap;
-  padding: 7px 11px;
-  border-radius: 11px;
-  background: rgba(5, 10, 20, 0.48);
-  border: 1px solid rgba(148, 184, 255, 0.12);
-  font-size: 11px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  background: var(--slot-bg);
+  border: 1.5px solid rgba(100, 116, 139, 0.28);
+  font-size: 11.5px;
   color: var(--muted);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
 }
 .step-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 5px;
   background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  font-weight: 700;
 }
-.step-chip.done { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.12); }
-.step-chip.cur { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.42); background: rgba(56, 189, 248, 0.14); }
-.step-arrow { opacity: 0.45; }
+.step-chip.done { color: #86efac; border-color: rgba(74, 222, 128, 0.45); background: rgba(34, 197, 94, 0.16); }
+.step-chip.cur { color: #67e8f9; border-color: rgba(34, 211, 238, 0.55); background: rgba(6, 182, 212, 0.18); }
+.step-arrow { opacity: 0.55; font-family: var(--font-px); font-size: 10px; }
 
-/* Semantic Watchdog Badges */
+/* Semantic Badges */
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.4px;
+  border-radius: 6px;
+  font-family: var(--font-px);
+  font-size: 10px;
   white-space: nowrap;
+  border: 1.5px solid transparent;
 }
-.badge.neutral { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); }
-.badge.info { background: var(--blue-bg); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.36); }
-.badge.green, .badge.ok { background: var(--green-bg); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.38); }
-.badge.warn { background: var(--amber-bg); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.38); }
-.badge.red, .badge.danger { background: var(--red-bg); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.45); }
-.badge.purple { background: var(--purple-bg); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.38); }
+.badge.neutral { background: rgba(100, 116, 139, 0.2); color: #cbd5e1; border-color: rgba(148, 163, 184, 0.3); }
+.badge.info { background: rgba(6, 182, 212, 0.2); color: #67e8f9; border-color: rgba(34, 211, 238, 0.48); }
+.badge.green, .badge.ok { background: rgba(34, 197, 94, 0.2); color: #86efac; border-color: rgba(74, 222, 128, 0.48); }
+.badge.warn { background: rgba(245, 158, 11, 0.2); color: #fde68a; border-color: rgba(251, 191, 36, 0.48); }
+.badge.red, .badge.danger { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border-color: rgba(248, 113, 113, 0.55); }
 
 .alert-banner {
-  background: rgba(244, 63, 94, 0.15);
-  border: 1px solid rgba(244, 63, 94, 0.45);
-  color: #fecdd3;
-  border-radius: 12px;
+  background: rgba(153, 27, 27, 0.4);
+  border: 2px solid rgba(248, 113, 113, 0.65);
+  color: #fee2e2;
+  border-radius: 9px;
   padding: 10px 13px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 .info-strip {
-  background: rgba(8, 14, 26, 0.56);
-  border: 1px solid rgba(148, 184, 255, 0.14);
-  border-radius: 11px;
+  background: var(--slot-bg);
+  border: 1.5px solid rgba(100, 116, 139, 0.28);
+  border-radius: 8px;
   padding: 9px 12px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
   display: flex;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
 }
-.info-strip strong { color: var(--text); }
+.info-strip strong { color: #f8fafc; }
 
-/* Liquid Progress Bar */
+/* Authentic Minecraft XP-Bar Progress Meter */
 .prog-wrap { display: flex; flex-direction: column; gap: 6px; }
-.prog-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 600; }
+.prog-head { display: flex; justify-content: space-between; font-size: 12px; color: #cbd5e1; font-weight: 700; }
+.prog-lvl { font-family: var(--font-px); color: #86efac; text-shadow: 0 2px 0 #052e16; font-size: 12px; }
 .prog-track {
   position: relative;
-  height: 10px;
-  background: rgba(5, 9, 18, 0.78);
-  border-radius: 999px;
+  height: 12px;
+  background: #0a140d;
+  border-radius: 4px;
   overflow: hidden;
-  border: 1px solid rgba(148, 184, 255, 0.18);
+  border: 2px solid #1e293b;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.8);
 }
-.prog-bar {
-  position: relative;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #0ea5e9, #22d3ee, #10b981);
-  transition: width 0.45s var(--ease);
-  overflow: hidden;
-}
-.prog-bar::after {
+.prog-track::after {
   content: '';
   position: absolute;
   inset: 0;
-  width: 45%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.38), transparent);
-  animation: sheenSlide 2.6s ease-in-out infinite;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0, transparent calc(10% - 1px), rgba(0, 0, 0, 0.55) calc(10% - 1px), rgba(0, 0, 0, 0.55) 10%);
+}
+.prog-bar {
+  height: 100%;
+  background: linear-gradient(180deg, #86efac 0%, #22c55e 52%, #15803d 100%);
+  box-shadow: 0 0 14px rgba(74, 222, 128, 0.55);
+  transition: width 0.4s var(--ease);
 }
 
-/* Bot Pair Slots */
+/* Bot Inventory-Slot Cards */
 .bot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .bot-mini {
-  background: rgba(7, 12, 24, 0.58);
-  border: 1px solid rgba(148, 184, 255, 0.14);
-  border-radius: 13px;
-  padding: 12px 13px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  transition: border-color 0.2s var(--ease);
+  background: rgba(8, 12, 22, 0.78);
+  border: 2px solid rgba(100, 116, 139, 0.28);
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+  transition: border-color 0.18s var(--ease);
 }
-.bot-mini:hover { border-color: rgba(148, 210, 255, 0.28); }
+.bot-mini:hover { border-color: rgba(103, 232, 249, 0.45); }
 .bot-mini-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
-.bot-mini-name { font-weight: 800; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bot-mini-name { font-family: var(--font-px); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
 .role-tag {
-  font-size: 10px;
-  text-transform: uppercase;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: rgba(56, 189, 248, 0.16);
-  color: #7dd3fc;
-  border: 1px solid rgba(56, 189, 248, 0.28);
+  font-family: var(--font-px);
+  font-size: 9px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.18);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.42);
 }
 .role-tag.worker {
-  background: rgba(16, 185, 129, 0.16);
-  color: #6ee7b7;
-  border-color: rgba(16, 185, 129, 0.28);
+  background: rgba(34, 211, 238, 0.18);
+  color: #67e8f9;
+  border-color: rgba(34, 211, 238, 0.42);
 }
-.bot-mini-sub { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.bot-mini-sub { font-size: 12px; color: var(--muted); line-height: 1.5; }
 .tok-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10.5px;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 11px;
   font-weight: 700;
-  margin-top: 4px;
 }
-.tok-pill.auto { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); }
-.tok-pill.ssid { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.28); }
-.tok-pill.bad { background: rgba(244, 63, 94, 0.18); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.4); }
-.tok-pill.off { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.22); }
+.tok-pill.auto { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(74, 222, 128, 0.42); }
+.tok-pill.ssid { background: rgba(6, 182, 212, 0.18); color: #67e8f9; border: 1px solid rgba(34, 211, 238, 0.38); }
+.tok-pill.bad { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid rgba(248, 113, 113, 0.5); }
+.tok-pill.off { background: rgba(100, 116, 139, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.26); }
 
 .pair-actions {
   display: flex;
@@ -579,73 +589,87 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px
   justify-content: space-between;
   gap: 10px;
   padding-top: 10px;
-  border-top: 1px solid rgba(148, 184, 255, 0.12);
+  border-top: 2px solid rgba(100, 116, 139, 0.18);
   flex-wrap: wrap;
 }
 .pair-actions-left { display: flex; gap: 7px; flex-wrap: wrap; }
 
-/* DIGGER — Coming Soon Workspace (In-Dashboard Liquid Glass Theme) */
+/* DIGGER TAB — REAL 3D VOXEL PICKAXE SHOWCASE */
 .digger-stage {
   position: relative;
   overflow: hidden;
-  border-radius: 22px;
-  padding: 36px 32px;
-  background: var(--glass);
-  backdrop-filter: blur(26px) saturate(175%);
-  -webkit-backdrop-filter: blur(26px) saturate(175%);
-  border: 1px solid rgba(34, 211, 238, 0.26);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 60px rgba(0, 0, 0, 0.45);
+  border-radius: 16px;
+  padding: 32px;
+  background: var(--obsidian);
+  border: 2px solid rgba(34, 211, 238, 0.44);
+  box-shadow:
+    inset 0 2px 0 rgba(165, 243, 252, 0.18),
+    inset 0 -4px 0 rgba(0, 0, 0, 0.65),
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 42px rgba(34, 211, 238, 0.12);
 }
-.digger-stage::before {
-  content: '';
-  position: absolute;
-  inset: -40% -20% auto auto;
-  width: 440px;
-  height: 440px;
-  background: radial-gradient(circle, rgba(34, 211, 238, 0.22), transparent 68%);
-  pointer-events: none;
-}
-.digger-head {
+.digger-hero {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: 280px 1fr;
   gap: 28px;
   align-items: center;
   margin-bottom: 28px;
 }
-.digger-emblem {
-  width: 118px;
-  height: 118px;
-  border-radius: 24px;
-  display: grid;
-  place-items: center;
-  background: linear-gradient(145deg, rgba(34, 211, 238, 0.2), rgba(99, 102, 241, 0.18));
-  border: 1px solid rgba(103, 232, 249, 0.4);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 16px 36px rgba(34, 211, 238, 0.18);
-  animation: pulseRing 3.6s ease-in-out infinite;
+.digger-3d-frame {
+  position: relative;
+  width: 280px;
+  height: 240px;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 45%, rgba(34, 211, 238, 0.18), rgba(6, 10, 20, 0.88) 72%);
+  border: 2px solid rgba(103, 232, 249, 0.42);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.18), inset 0 -4px 12px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  cursor: grab;
 }
-.digger-emblem svg { animation: floatPickaxe 3.8s ease-in-out infinite; }
-.digger-title { margin: 8px 0 8px; font-size: 26px; font-weight: 900; letter-spacing: -0.4px; }
-.digger-desc { margin: 0; color: var(--muted); max-width: 660px; line-height: 1.6; font-size: 14px; }
+.digger-3d-frame:active { cursor: grabbing; }
+#digger3dCanvas { width: 100%; height: 100%; display: block; }
+.digger-3d-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: var(--font-px);
+  font-size: 9px;
+  color: #a5f3fc;
+  background: rgba(5, 9, 18, 0.72);
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(103, 232, 249, 0.35);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.digger-title {
+  margin: 12px 0 10px;
+  font-family: var(--font-px);
+  font-size: 24px;
+  color: #f8fafc;
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.85);
+}
+.digger-desc { margin: 0 0 16px; color: var(--muted); max-width: 640px; line-height: 1.65; font-size: 14.5px; }
 .digger-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .digger-card {
-  background: rgba(6, 11, 22, 0.56);
-  border: 1px solid rgba(148, 184, 255, 0.15);
-  border-radius: 15px;
+  background: var(--slot-bg);
+  border: 2px solid rgba(100, 116, 139, 0.30);
+  border-radius: 12px;
   padding: 16px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: transform 0.22s var(--ease), border-color 0.22s var(--ease);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 -3px 0 rgba(0, 0, 0, 0.55);
+  transition: transform 0.2s var(--ease), border-color 0.2s var(--ease);
 }
-.digger-card:hover { transform: translateY(-3px); border-color: rgba(34, 211, 238, 0.42); }
-.digger-card h4 { margin: 10px 0 6px; font-size: 14px; font-weight: 800; color: var(--text); }
-.digger-card p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.digger-card:hover { transform: translateY(-4px); border-color: rgba(34, 211, 238, 0.55); }
+.digger-card h4 { margin: 11px 0 6px; font-family: var(--font-px); font-size: 12px; color: #e2e8f0; }
+.digger-card p { margin: 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
 
-/* Modals (Smooth Liquid Blur Transition) */
+/* Modals */
 .modal-bg {
   position: fixed;
   inset: 0;
-  background: rgba(3, 6, 14, 0.72);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: rgba(3, 5, 11, 0.78);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -653,83 +677,74 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px
   z-index: 60;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.22s var(--ease);
+  transition: opacity 0.18s var(--ease);
 }
 .modal-bg.open { opacity: 1; pointer-events: auto; }
 .modal {
   width: 100%;
-  max-width: 720px;
+  max-width: 740px;
   max-height: 90vh;
   overflow-y: auto;
-  background: var(--glass-strong);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  border: 1px solid rgba(148, 197, 255, 0.22);
-  border-radius: 20px;
+  background: var(--obsidian-solid);
+  border: 2px solid rgba(103, 232, 249, 0.38);
+  border-radius: 14px;
   padding: 24px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 30px 75px rgba(0, 0, 0, 0.6);
-  transform: scale(0.95) translateY(10px);
-  transition: transform 0.26s var(--ease);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), inset 0 -4px 0 rgba(0, 0, 0, 0.7), 0 30px 75px rgba(0, 0, 0, 0.7);
+  transform: scale(0.95) translateY(8px);
+  transition: transform 0.22s var(--ease);
 }
 .modal-bg.open .modal { transform: scale(1) translateY(0); }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; }
-.modal-head h3 { margin: 0; font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.modal-head h3 { margin: 0; font-family: var(--font-px); font-size: 15px; display: flex; align-items: center; gap: 9px; color: #f8fafc; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .subbox {
-  background: rgba(7, 12, 24, 0.56);
-  border: 1px solid rgba(148, 184, 255, 0.15);
-  border-radius: 14px;
+  background: var(--obsidian);
+  border: 2px solid rgba(100, 116, 139, 0.26);
+  border-radius: 12px;
   padding: 15px 16px;
   margin-bottom: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.08), inset 0 -3px 0 rgba(0, 0, 0, 0.52);
 }
-.subbox h4 { margin: 0 0 10px; font-size: 13.5px; font-weight: 800; color: #7dd3fc; display: flex; align-items: center; gap: 7px; }
+.subbox h4 { margin: 0 0 10px; font-family: var(--font-px); font-size: 12px; color: #67e8f9; display: flex; align-items: center; gap: 8px; }
 .inline-row { display: flex; gap: 8px; align-items: center; }
-.check-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(148, 184, 255, 0.1); }
+.check-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.12); }
 .check-row:last-child { border-bottom: none; }
-.check-row input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--accent); cursor: pointer; }
+.check-row input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--emerald); cursor: pointer; }
 
 /* Device Code Box */
 .device-box {
   margin-top: 8px;
   padding: 12px 14px;
-  border-radius: 12px;
-  background: rgba(14, 165, 233, 0.12);
-  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-radius: 10px;
+  background: rgba(6, 182, 212, 0.14);
+  border: 2px solid rgba(34, 211, 238, 0.45);
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
-.device-code-val {
-  font-family: var(--mono);
-  font-size: 20px;
-  font-weight: 900;
-  letter-spacing: 3px;
-  color: #e0f2fe;
-}
+.device-code-val { font-family: var(--font-px); font-size: 20px; letter-spacing: 3px; color: #e0f2fe; }
 
 /* Admin Tables & Logs */
 .tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
-.tbl th, .tbl td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(148, 184, 255, 0.12); }
-.tbl th { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; }
+.tbl th, .tbl td { text-align: left; padding: 9px 10px; border-bottom: 1px solid rgba(148, 163, 184, 0.15); }
+.tbl th { color: var(--muted); font-family: var(--font-px); font-size: 10px; text-transform: uppercase; }
 .logbox {
-  background: rgba(4, 7, 14, 0.84);
-  border: 1px solid rgba(148, 184, 255, 0.16);
-  border-radius: 12px;
+  background: rgba(4, 6, 12, 0.92);
+  border: 2px solid rgba(100, 116, 139, 0.30);
+  border-radius: 10px;
   padding: 12px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
-  height: 320px;
+  height: 300px;
   overflow: auto;
   white-space: pre-wrap;
   color: #cbd5e1;
 }
 .empty-state {
-  background: var(--glass);
-  backdrop-filter: blur(22px);
-  border: 1px dashed rgba(148, 184, 255, 0.28);
-  border-radius: 18px;
-  padding: 44px 24px;
+  background: var(--obsidian);
+  border: 2px dashed rgba(74, 222, 128, 0.38);
+  border-radius: 14px;
+  padding: 46px 24px;
   text-align: center;
   color: var(--muted);
 }
@@ -737,109 +752,93 @@ label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px
   position: fixed;
   right: 22px;
   bottom: 22px;
-  background: var(--glass-strong);
-  backdrop-filter: blur(22px) saturate(175%);
-  border: 1px solid rgba(125, 211, 252, 0.3);
+  background: var(--obsidian-solid);
+  border: 2px solid rgba(74, 222, 128, 0.55);
   color: var(--text);
   padding: 11px 16px;
-  border-radius: 13px;
+  border-radius: 10px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   z-index: 95;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 16px 38px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 16px 38px rgba(0, 0, 0, 0.55);
   opacity: 0;
   transform: translateY(12px);
   pointer-events: none;
-  transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+  transition: opacity 0.18s var(--ease), transform 0.18s var(--ease);
 }
 .toast.show { opacity: 1; transform: translateY(0); }
 .hidden { display: none !important; }
 
 /* Telemetry & Lag Banner (Admin Only) */
-.lag-banner { margin: 0 0 16px; padding: 13px 16px; border-radius: 14px; border: 1px solid var(--border); font-size: 13px; line-height: 1.5; display: none; backdrop-filter: blur(18px); }
+.lag-banner { margin: 0 0 16px; padding: 13px 16px; border-radius: 10px; border: 2px solid var(--border-subtle); font-size: 13px; line-height: 1.5; display: none; }
 .lag-banner.show { display: block; }
-.lag-banner.warning { background: rgba(245, 158, 11, 0.13); border-color: rgba(245, 158, 11, 0.48); color: #fde68a; }
-.lag-banner.critical { background: rgba(244, 63, 94, 0.15); border-color: rgba(244, 63, 94, 0.58); color: #fecdd3; }
-.lag-banner strong { color: inherit; }
-.meter { height: 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; min-width: 70px; }
-.meter > div { height: 100%; border-radius: 999px; background: var(--green); transition: width 0.4s var(--ease); }
-.meter.warn > div { background: #f59e0b; }
-.meter.danger > div { background: #f43f5e; }
-.mcell { display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
-tr.row-risk td { background: rgba(244, 63, 94, 0.08); }
-tr.row-lag td { background: rgba(245, 158, 11, 0.07); }
+.lag-banner.warning { background: rgba(180, 83, 9, 0.25); border-color: rgba(251, 191, 36, 0.65); color: #fef08a; }
+.lag-banner.critical { background: rgba(153, 27, 27, 0.32); border-color: rgba(248, 113, 113, 0.72); color: #fecaca; }
+.lag-banner strong { color: inherit; font-family: var(--font-px); font-size: 12px; }
+.meter { height: 8px; border-radius: 3px; background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(148, 163, 184, 0.2); overflow: hidden; min-width: 70px; }
+.meter > div { height: 100%; background: var(--emerald); transition: width 0.35s var(--ease); }
+.meter.warn > div { background: var(--amber); }
+.meter.danger > div { background: var(--redstone); }
+.mcell { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+tr.row-risk td { background: rgba(239, 68, 68, 0.10); }
+tr.row-lag td { background: rgba(245, 158, 11, 0.08); }
 tr.row-susp td { opacity: 0.65; }
 
 /* Live Visual Screen HUD */
 .screen-wrap { position: relative; display: inline-block; width: 100%; }
 .fps-hud { position: absolute; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; z-index: 5; }
 .fps-pill {
-  background: rgba(5, 9, 18, 0.78);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(148, 184, 255, 0.28);
+  background: rgba(5, 8, 15, 0.84);
+  border: 1.5px solid rgba(103, 232, 249, 0.35);
   color: #e2e8f0;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   padding: 3px 9px;
-  border-radius: 8px;
+  border-radius: 6px;
 }
-.fps-pill.ok { border-color: rgba(16, 185, 129, 0.55); color: #6ee7b7; }
-.fps-pill.warn { border-color: rgba(245, 158, 11, 0.55); color: #fde68a; }
+.fps-pill.ok { border-color: rgba(74, 222, 128, 0.6); color: #86efac; }
+.fps-pill.warn { border-color: rgba(251, 191, 36, 0.6); color: #fde68a; }
 
-@media (max-width: 960px) {
+@media (max-width: 980px) {
   .kpi-grid, .digger-grid { grid-template-columns: repeat(2, 1fr); }
-  .digger-head { grid-template-columns: 1fr; }
+  .digger-hero { grid-template-columns: 1fr; }
+  .digger-3d-frame { width: 100%; max-width: 340px; margin: 0 auto; }
 }
 @media (max-width: 720px) {
   .topbar { flex-wrap: wrap; padding: 10px 14px; }
-  .wrap { padding: 14px; }
+  .wrap { padding: 14px 14px 64px; }
   .pair-grid, .grid-2, .bot-row, .digger-grid { grid-template-columns: 1fr; }
+  .depth-hud { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 </style>
 </head>
 <body>
 
-<div class="ambient-canvas" aria-hidden="true">
-  <div class="ambient-orb orb-1"></div>
-  <div class="ambient-orb orb-2"></div>
-  <div class="ambient-orb orb-3"></div>
-  <div class="ambient-grid"></div>
-</div>
+<canvas id="mc3dCanvas" aria-hidden="true"></canvas>
+<div class="mc-vignette" aria-hidden="true"></div>
 
 <!-- ==================== LOGIN VIEW ==================== -->
 <div id="authView" class="auth-wrap">
   <div class="auth-box">
     <div class="auth-head" id="authBrandTitle" style="cursor:default;user-select:none">
-      <div class="brand-mark">
-        <svg class="mc-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1" y="1" width="14" height="14" rx="2" fill="#8B5A2B" stroke="#D9A066" stroke-width="1"/>
-          <rect x="2" y="2" width="12" height="4" fill="#B87A3D"/>
-          <rect x="3" y="3" width="2" height="2" fill="#5C3A1E"/>
-          <rect x="7" y="3" width="2" height="2" fill="#5C3A1E"/>
-          <rect x="11" y="3" width="2" height="2" fill="#5C3A1E"/>
-          <rect x="3" y="8" width="4" height="5" fill="#6E4623"/>
-          <rect x="9" y="8" width="4" height="5" fill="#6E4623"/>
-          <rect x="4" y="9" width="2" height="1" fill="#38BDF8"/>
-          <rect x="10" y="9" width="2" height="1" fill="#10B981"/>
-        </svg>
-      </div>
+      <div class="brand-mark"><img class="mc-px" data-mc-icon="crafting" width="26" height="26" alt="" /></div>
       <div>
-        <h1>BUILDER Fleet Control</h1>
-        <span class="brand-sub">Automated Minecraft Fleet</span>
+        <h1>BUILDER FLEET</h1>
+        <span class="brand-sub">Minecraft Auto-Builder</span>
       </div>
     </div>
-    <p id="authSubtitle">Sign in with your access key to manage your Farm Groups.</p>
+    <p id="authSubtitle">Sign in with your access key to control your Minecraft Farm Groups.</p>
 
     <div id="clientLoginForm">
       <div class="field">
         <label>Access Key</label>
         <input id="clientPw" type="password" placeholder="Enter panel password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doClientLogin()" />
       </div>
-      <button class="primary" style="width:100%" onclick="doClientLogin()">Sign In</button>
+      <button class="start-btn" style="width:100%" onclick="doClientLogin()">Enter Control Panel</button>
     </div>
 
     <div id="adminLoginForm" class="hidden">
@@ -861,56 +860,27 @@ tr.row-susp td { opacity: 0.65; }
 
 <!-- ==================== MAIN APP ==================== -->
 <div id="appView" class="hidden">
-  <div class="topbar">
+  <div class="topbar" id="mainTopbar">
     <div class="brand" id="topBrandTitle" style="cursor:default;user-select:none">
-      <div class="brand-mark">
-        <svg class="mc-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1" y="1" width="14" height="14" rx="2" fill="#8B5A2B" stroke="#D9A066" stroke-width="1"/>
-          <rect x="2" y="2" width="12" height="4" fill="#B87A3D"/>
-          <rect x="3" y="3" width="2" height="2" fill="#5C3A1E"/>
-          <rect x="7" y="3" width="2" height="2" fill="#5C3A1E"/>
-          <rect x="11" y="3" width="2" height="2" fill="#5C3A1E"/>
-          <rect x="3" y="8" width="4" height="5" fill="#6E4623"/>
-          <rect x="9" y="8" width="4" height="5" fill="#6E4623"/>
-          <rect x="4" y="9" width="2" height="1" fill="#38BDF8"/>
-          <rect x="10" y="9" width="2" height="1" fill="#10B981"/>
-        </svg>
-      </div>
+      <div class="brand-mark"><img class="mc-px" data-mc-icon="crafting" width="24" height="24" alt="" /></div>
       <div>
-        <span>BUILDER</span>
-        <span class="brand-sub">Fleet Control</span>
+        <span class="brand-name">BUILDER</span>
+        <span class="brand-sub">Minecraft Fleet</span>
       </div>
     </div>
 
     <div class="tabs" role="tablist" aria-label="Workspace Tabs">
       <button class="tab-btn active" id="tabPairs" role="tab" onclick="switchTab('pairs')">
-        <svg class="mc-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
-          <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
-          <rect x="3.5" y="3.5" width="2" height="1.5" fill="#5C3A1E"/>
-          <rect x="7" y="3.5" width="2" height="1.5" fill="#5C3A1E"/>
-          <rect x="10.5" y="3.5" width="2" height="1.5" fill="#5C3A1E"/>
-          <rect x="3.5" y="8" width="3.5" height="4.5" fill="#6E4623"/>
-          <rect x="9" y="8" width="3.5" height="4.5" fill="#6E4623"/>
-        </svg>
+        <img class="mc-px" data-mc-icon="crafting" width="18" height="18" alt="" />
         Builder
       </button>
       <button class="tab-btn" id="tabDigger" role="tab" onclick="switchTab('digger')">
-        <svg class="mc-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <path d="M4 2H11V4H13V7H11V5H9V6H7V4H4V2Z" fill="#22D3EE"/>
-          <path d="M5 3H10V4H12V6H11V4H8V5H7V3H5Z" fill="#A5F3FC"/>
-          <path d="M8 6H10V8H8V10H6V12H4V14H2V12H4V10H6V8H8V6Z" fill="#9A6533"/>
-          <path d="M3 13H4V12H5V11H6V10H7V9H8V8H9V7H8V8H7V9H6V10H5V11H4V12H3V13Z" fill="#D9A066"/>
-        </svg>
+        <img class="mc-px" data-mc-icon="pickaxe" width="18" height="18" alt="" />
         Digger
-        <span class="tab-pill-soon">Soon</span>
+        <span class="tab-pill-soon">SOON</span>
       </button>
       <button class="tab-btn hidden" id="tabAdmin" role="tab" onclick="switchTab('admin')">
-        <svg class="mc-ico" width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="2" y="2" width="12" height="12" rx="2" fill="#C26D3D" stroke="#FDBA74" stroke-width="1"/>
-          <rect x="5" y="5" width="6" height="6" fill="#34D399"/>
-          <rect x="6.5" y="6.5" width="3" height="3" fill="#064E3B"/>
-        </svg>
+        <img class="mc-px" data-mc-icon="cmdblock" width="18" height="18" alt="" />
         Admin Console
       </button>
     </div>
@@ -923,151 +893,112 @@ tr.row-susp td { opacity: 0.65; }
 
   <div class="wrap">
     <!-- ==================== BUILDER TAB ==================== -->
-    <div id="viewPairs" class="view-pane">
-      <!-- KPI Strip -->
+    <div id="viewPairs">
       <div class="kpi-grid">
-        <div class="kpi">
+        <div class="kpi reveal" data-tilt="1">
           <div class="kpi-top">
-            <span class="kpi-lbl">Active Farm Groups</span>
-            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect x="2" y="4" width="12" height="10" rx="1.5" fill="#B47A3C" stroke="#EAB676" stroke-width="1"/>
-              <rect x="2" y="7" width="12" height="1.5" fill="#5C3A1E"/>
-              <rect x="7" y="6.5" width="2" height="3" rx="0.5" fill="#E2E8F0"/>
-            </svg>
+            <span class="kpi-lbl">Active Groups</span>
+            <img class="mc-px" data-mc-icon="chest" width="22" height="22" alt="" />
           </div>
           <div class="kpi-val" id="kpiPairs">0 / 3</div>
           <div class="kpi-sub" id="kpiBotsSub">0 bots online</div>
         </div>
-        <div class="kpi">
+        <div class="kpi reveal" data-tilt="1">
           <div class="kpi-top">
-            <span class="kpi-lbl">Average Progress</span>
-            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <polygon points="8,1.5 14,5 14,11 8,14.5 2,11 2,5" fill="#10B981" stroke="#6EE7B7" stroke-width="1"/>
-              <polygon points="8,3.5 11.5,5.5 11.5,10.5 8,12.5 4.5,10.5 4.5,5.5" fill="#34D399"/>
-            </svg>
+            <span class="kpi-lbl">Build Progress</span>
+            <img class="mc-px" data-mc-icon="emerald" width="22" height="22" alt="" />
           </div>
           <div class="kpi-val" id="kpiProg">0.0%</div>
           <div class="kpi-sub" id="kpiBlocksSub">0 blocks placed</div>
         </div>
-        <div class="kpi">
+        <div class="kpi reveal" data-tilt="1">
           <div class="kpi-top">
-            <span class="kpi-lbl">Watchdog Alerts</span>
-            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="8" cy="8" r="5.5" fill="#EF4444" fill-opacity="0.22" stroke="#F87171" stroke-width="1.2"/>
-              <rect x="7" y="4.5" width="2" height="4.5" rx="0.5" fill="#FCA5A5"/>
-              <rect x="7" y="10.2" width="2" height="1.8" rx="0.5" fill="#FCA5A5"/>
-            </svg>
+            <span class="kpi-lbl">Watchdog</span>
+            <img class="mc-px" data-mc-icon="redstone" width="22" height="22" alt="" />
           </div>
           <div class="kpi-val" id="kpiAlerts">0</div>
           <div class="kpi-sub" id="kpiAlertsSub">0 loops detected</div>
         </div>
-        <div class="kpi">
+        <div class="kpi reveal" data-tilt="1">
           <div class="kpi-top">
             <span class="kpi-lbl">Subscription</span>
-            <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <circle cx="8" cy="8" r="6" fill="#0EA5E9" fill-opacity="0.18" stroke="#38BDF8" stroke-width="1.2"/>
-              <path d="M8 4.5V8.3L10.6 9.8" stroke="#7DD3FC" stroke-width="1.4" stroke-linecap="round"/>
-            </svg>
+            <img class="mc-px" data-mc-icon="diamond" width="22" height="22" alt="" />
           </div>
           <div class="kpi-val" id="kpiSub">Active</div>
           <div class="kpi-sub" id="kpiSubDetail">Zero-lag headless engine</div>
         </div>
       </div>
 
-      <div class="sec-head">
+      <div class="sec-head reveal">
         <h2>
-          <svg class="mc-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
-            <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
-            <rect x="3.5" y="8" width="3.5" height="4.5" fill="#6E4623"/>
-            <rect x="9" y="8" width="3.5" height="4.5" fill="#6E4623"/>
-          </svg>
+          <img class="mc-px" data-mc-icon="crafting" width="22" height="22" alt="" />
           Farm Groups (Leader + Worker)
         </h2>
         <div class="inline-row">
-          <button class="ghost sm" onclick="refreshAll()">Refresh</button>
-          <button class="primary" onclick="openCreatePairModal()">+ Add Farm Pair</button>
+          <button class="ghost sm" onclick="refreshAll(true)">Refresh</button>
+          <button class="start-btn sm" onclick="openCreatePairModal()">+ Add Farm Pair</button>
         </div>
       </div>
       <div id="pairsContainer" class="pair-grid"></div>
     </div>
 
-    <!-- ==================== DIGGER TAB (COMING SOON) ==================== -->
-    <div id="viewDigger" class="view-pane hidden">
-      <div class="digger-stage">
-        <div class="digger-head">
-          <div class="digger-emblem" aria-hidden="true">
-            <svg width="70" height="70" viewBox="0 0 32 32" fill="none">
-              <!-- Deepslate base glow -->
-              <rect x="17" y="18" width="12" height="12" rx="2.5" fill="#1E293B" stroke="#475569" stroke-width="1.2"/>
-              <rect x="20" y="21" width="2.5" height="2.5" rx="0.5" fill="#22D3EE"/>
-              <rect x="24" y="24" width="2.5" height="2.5" rx="0.5" fill="#38BDF8"/>
-              <rect x="19.5" y="25.5" width="2" height="2" rx="0.5" fill="#67E8F9"/>
-              <!-- Minecraft Diamond Pickaxe -->
-              <path d="M7 4H21V8H25V14H21V10H17V12H13V8H7V4Z" fill="#06B6D4"/>
-              <path d="M9 5.5H19.5V8H23V12.5H21V8.5H15.5V10.5H13.5V6.5H9V5.5Z" fill="#67E8F9"/>
-              <path d="M15 11H19V15H15V19H11V23H7V27H3V23H7V19H11V15H15V11Z" fill="#8B5A2B"/>
-              <path d="M5 25H7V23H9V21H11V19H13V17H15V15H17V13H15V15H13V17H11V19H9V21H7V23H5V25Z" fill="#D9A066"/>
-            </svg>
+    <!-- ==================== DIGGER TAB (REAL 3D PICKAXE + COMING SOON) ==================== -->
+    <div id="viewDigger" class="hidden">
+      <div class="digger-stage reveal">
+        <div class="digger-hero">
+          <div class="digger-3d-frame" id="digger3dFrame" title="Drag to rotate 3D Diamond Pickaxe">
+            <canvas id="digger3dCanvas"></canvas>
+            <span class="digger-3d-hint">DRAG 3D MODEL</span>
           </div>
           <div>
             <span class="badge info">
-              <svg class="mc-ico" width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <polygon points="8,1 14,5 14,11 8,15 2,11 2,5" fill="#22D3EE"/>
-              </svg>
-              COMING SOON · DIGGER MODULE
+              <img class="mc-px" data-mc-icon="diamond" width="14" height="14" alt="" />
+              COMING SOON · DIGGER ENGINE
             </span>
-            <h2 class="digger-title">Automated Perimeter &amp; Cavern Digger</h2>
+            <h2 class="digger-title">MINECRAFT CAVERN DIGGER</h2>
             <p class="digger-desc">
-              Multi-bot deepslate excavation built on the same zero-lag headless engine and 90-day auto-refresh account system. Carve exact farm cavities automatically before switching straight to Builder.
+              Multi-bot automated deepslate &amp; perimeter excavation running on the exact same zero-lag headless engine and 90-day Microsoft auto-refresh system. Carve full farm cavities to bedrock and hand off straight into Builder.
             </p>
+            <div class="inline-row" style="flex-wrap:wrap;gap:10px">
+              <span class="badge ok">HEADLESS 20 TPS</span>
+              <span class="badge info">MULTI-BOT LANES</span>
+              <span class="badge warn">AUTO PICKAXE RESTOCK</span>
+            </div>
           </div>
         </div>
 
         <div class="digger-grid">
-          <div class="digger-card">
-            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#334155" stroke="#64748B" stroke-width="1"/>
-              <rect x="3.5" y="4" width="3" height="2" fill="#22D3EE"/>
-              <rect x="9.5" y="7" width="3" height="2.5" fill="#38BDF8"/>
-              <rect x="5" y="10.5" width="2.5" height="2" fill="#67E8F9"/>
-            </svg>
-            <h4>Exact Farm Cavity Carving</h4>
-            <p>Auto-excavate 77&times;30&times;84+ deepslate &amp; stone rooms down to bedrock with zero missed pillars.</p>
+          <div class="digger-card" data-tilt="1">
+            <img class="mc-px" data-mc-icon="diamond" width="28" height="28" alt="" />
+            <h4>Cavity Excavator</h4>
+            <p>Auto-carves exact 77&times;30&times;84+ underground farm rooms down to bedrock with zero pillars left behind.</p>
           </div>
-          <div class="digger-card">
-            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M4 2H11V4H13V7H11V5H9V6H7V4H4V2Z" fill="#22D3EE"/>
-              <path d="M8 6H10V8H8V10H6V12H4V14H2V12H4V10H6V8H8V6Z" fill="#B47A3C"/>
-            </svg>
-            <h4>Multi-Bot Trench Sync</h4>
-            <p>Assign 2–6 diggers to non-overlapping chunk lanes with live layer progress and anti-lava safety.</p>
+          <div class="digger-card" data-tilt="1">
+            <img class="mc-px" data-mc-icon="pickaxe" width="28" height="28" alt="" />
+            <h4>Trench Lane Sync</h4>
+            <p>Splits chunk lanes cleanly across 2–6 digger bots with live layer progress and lava/water shielding.</p>
           </div>
-          <div class="digger-card">
-            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <rect x="2" y="4" width="12" height="10" rx="1.5" fill="#B47A3C" stroke="#EAB676" stroke-width="1"/>
-              <rect x="2" y="7" width="12" height="1.5" fill="#5C3A1E"/>
-              <rect x="7" y="6.5" width="2" height="3" rx="0.5" fill="#E2E8F0"/>
-            </svg>
-            <h4>Auto Pickaxe &amp; Stash Loop</h4>
-            <p>Swaps low-durability tools from /home 1 chests or buys replacements automatically via /shop.</p>
+          <div class="digger-card" data-tilt="1">
+            <img class="mc-px" data-mc-icon="chest" width="28" height="28" alt="" />
+            <h4>Auto Tool &amp; Stash</h4>
+            <p>Swaps low-durability pickaxes from /home 1 chests or buys replacements automatically from /shop.</p>
           </div>
-          <div class="digger-card">
-            <svg class="mc-ico" width="24" height="24" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <polygon points="8,1.5 14,5 14,11 8,14.5 2,11 2,5" fill="#10B981" stroke="#6EE7B7" stroke-width="1"/>
-              <path d="M5.5 8.2L7.3 10L10.8 6.2" stroke="#022C22" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <h4>1-Click Handoff to Builder</h4>
-            <p>Once excavation hits 100%, automatically hand off coordinates to your Builder Farm Group.</p>
+          <div class="digger-card" data-tilt="1">
+            <img class="mc-px" data-mc-icon="emerald" width="28" height="28" alt="" />
+            <h4>1-Click Handoff</h4>
+            <p>When excavation finishes, pass the freshly carved cavity directly to your Builder Farm Group.</p>
           </div>
         </div>
       </div>
     </div>
 
     <!-- ==================== ADMIN CONSOLE TAB ==================== -->
-    <div id="viewAdmin" class="view-pane hidden">
+    <div id="viewAdmin" class="hidden">
       <div class="sec-head">
-        <h2>Admin Console</h2>
+        <h2>
+          <img class="mc-px" data-mc-icon="cmdblock" width="22" height="22" alt="" />
+          Admin Console
+        </h2>
         <button class="ghost sm" onclick="loadAdminData()">Reload Admin Data</button>
       </div>
       <div id="lagBanner" class="lag-banner"></div>
@@ -1122,12 +1053,12 @@ tr.row-susp td { opacity: 0.65; }
         </div>
       </div>
 
-      <div class="subbox" style="margin-bottom:16px;border-color:rgba(245,158,11,0.4)">
+      <div class="subbox" style="margin-bottom:16px;border-color:rgba(250,204,21,0.4)">
         <div class="modal-head" style="margin-bottom:8px">
           <h4 style="margin:0">Discord Webhook Alerts (10m Stall · Death · Crash · Expensive Confirm Buy)</h4>
           <span id="admAlertBadge" class="badge ok">ACTIVE</span>
         </div>
-        <div class="pair-meta" style="margin-bottom:10px">Automatically alerts Discord whenever any Leader or Worker stays stopped/stalled for 10+ minutes continuously, dies in-game, crashes, hits low balance / ban / expired SSID, OR confirms an expensive vanilla Cancel/Confirm /shop purchase.</div>
+        <div class="pair-meta" style="margin-bottom:10px">Alerts Discord whenever any Leader or Worker stays stopped/stalled for 10+ minutes continuously, dies in-game, crashes, hits low balance / ban / expired SSID, OR confirms an expensive vanilla Cancel/Confirm /shop purchase.</div>
         <div class="grid-2" style="margin-bottom:8px">
           <div class="field">
             <label>Discord Webhook URL (Admin Only)</label>
@@ -1152,7 +1083,7 @@ tr.row-susp td { opacity: 0.65; }
         </div>
       </div>
 
-      <div class="subbox" style="margin-bottom:16px;border-color:rgba(56,189,248,0.42)">
+      <div class="subbox" style="margin-bottom:16px;border-color:rgba(34,211,238,0.45)">
         <div class="modal-head" style="margin-bottom:8px">
           <h4 style="margin:0">Real DonutSMP Live Probe Test (Admin Only · SSID)</h4>
           <span id="dpStateBadge" class="badge neutral">IDLE</span>
@@ -1207,13 +1138,13 @@ tr.row-susp td { opacity: 0.65; }
           <button class="stop-btn sm" onclick="stopDonutProbe()">Stop Probe</button>
         </div>
         <div class="kpi-grid" style="margin-bottom:10px">
-          <div class="kpi"><div class="kpi-lbl">Account &amp; Balance</div><div id="dpKpiAcc" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiBal" class="kpi-sub"></div></div>
-          <div class="kpi"><div class="kpi-lbl">/settings → Gameplay</div><div id="dpKpiSet" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiSetSub" class="kpi-sub"></div></div>
-          <div class="kpi"><div class="kpi-lbl">/order (Most Per Item)</div><div id="dpKpiOrd" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiOrdSub" class="kpi-sub"></div></div>
-          <div class="kpi"><div class="kpi-lbl">/shop (Quick Buy)</div><div id="dpKpiShop" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiShopSub" class="kpi-sub"></div></div>
-          <div class="kpi"><div class="kpi-lbl">Area Scan (Dry-Run)</div><div id="dpKpiArea" class="kpi-val" style="font-size:15px">—</div><div id="dpKpiAreaSub" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">Account &amp; Balance</div><div id="dpKpiAcc" class="kpi-val" style="font-size:14px">—</div><div id="dpKpiBal" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">/settings → Gameplay</div><div id="dpKpiSet" class="kpi-val" style="font-size:14px">—</div><div id="dpKpiSetSub" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">/order (Most Per Item)</div><div id="dpKpiOrd" class="kpi-val" style="font-size:14px">—</div><div id="dpKpiOrdSub" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">/shop (Quick Buy)</div><div id="dpKpiShop" class="kpi-val" style="font-size:14px">—</div><div id="dpKpiShopSub" class="kpi-sub"></div></div>
+          <div class="kpi"><div class="kpi-lbl">Area Scan (Dry-Run)</div><div id="dpKpiArea" class="kpi-val" style="font-size:14px">—</div><div id="dpKpiAreaSub" class="kpi-sub"></div></div>
         </div>
-        <pre id="dpLogBox" class="logbox" style="max-height:260px">(paste SSID and click Run Real DonutSMP Live Test to stream every dialog, chat, filter color, order price, and shop delta)</pre>
+        <pre id="dpLogBox" class="logbox" style="max-height:240px">(paste SSID and click Run Real DonutSMP Live Test to stream every dialog, chat, filter color, order price, and shop delta)</pre>
       </div>
 
       <div class="subbox">
@@ -1221,7 +1152,7 @@ tr.row-susp td { opacity: 0.65; }
           <h4 style="margin:0">Live Self-Test — 1-Click Render Truth &amp; PC Local Server (Paper 1.21.11)</h4>
           <span id="stStateBadge" class="badge neutral">IDLE</span>
         </div>
-        <div id="stDetail" class="pair-meta" style="margin-bottom:10px">Auto-downloads Paper 1.21.11 + DonutShop/DonutOrder/DonutHome plugins, boots local server, and runs Leader+Worker in a fresh mined survival room.</div>
+        <div id="stDetail" class="pair-meta" style="margin-bottom:10px">Auto-downloads Paper 1.21.11 + DonutShop/DonutOrder/DonutHome plugins, boots local server at 120 TPS, and runs Leader+Worker in a fresh mined survival room.</div>
         <div class="grid-2" style="margin-bottom:10px">
           <div class="field">
             <label>Test Mode</label>
@@ -1249,16 +1180,16 @@ tr.row-susp td { opacity: 0.65; }
           <span class="pair-meta">GrimAC disabled (clean 20–120 TPS benchmarking with 0 timer flags)</span>
         </div>
         <div class="inline-row" style="flex-wrap:wrap;gap:8px;margin-bottom:12px">
-          <button class="primary sm" onclick="startSelfTest(false)">1-Click Render Truth Test (Download + Plugins + Start)</button>
-          <button class="start-btn sm" onclick="triggerWorldAutoSetup('auto')">1-Click World Auto-Setup (New Location + Clear + Survival + Start)</button>
-          <button class="ghost sm" id="btnPcPrismTest" onclick="startSelfTest(true)">1-Click PC Local Server + PrismLauncher Test</button>
+          <button class="primary sm" onclick="startSelfTest(false)">1-Click Render Truth Test</button>
+          <button class="start-btn sm" onclick="triggerWorldAutoSetup('auto')">1-Click World Auto-Setup (120 TPS)</button>
+          <button class="ghost sm" id="btnPcPrismTest" onclick="startSelfTest(true)">1-Click PC Local Server + PrismLauncher</button>
           <button class="stop-btn sm" onclick="stopSelfTest()">Stop Test &amp; Cleanup</button>
         </div>
         <div class="kpi-grid" style="margin-bottom:10px">
           <div class="kpi"><div class="kpi-lbl">Paper TPS</div><div id="stKpiTps" class="kpi-val">—</div></div>
           <div class="kpi"><div class="kpi-lbl">Host CPU</div><div id="stKpiCpu" class="kpi-val">—</div></div>
           <div class="kpi"><div class="kpi-lbl">Host RAM</div><div id="stKpiRam" class="kpi-val">—</div></div>
-          <div class="kpi"><div class="kpi-lbl">Players / Confirm Buys</div><div id="stKpiPlayers" class="kpi-val">—</div></div>
+          <div class="kpi"><div class="kpi-lbl">Players / Confirms</div><div id="stKpiPlayers" class="kpi-val" style="font-size:15px">—</div></div>
         </div>
         <div id="stPluginsLine" class="pair-meta" style="margin-bottom:8px"></div>
         <pre id="stLogBox" class="logbox" style="max-height:170px">(click a test button above to stream live Paper 1.21.11 &amp; bot truth)</pre>
@@ -1266,20 +1197,20 @@ tr.row-susp td { opacity: 0.65; }
 
       <div class="subbox">
         <div class="modal-head" style="margin-bottom:8px">
-          <h4 style="margin:0">Live Visual Screen (Admin Only · Zero-Restart · Auto-Disables When Not Watching)</h4>
+          <h4 style="margin:0">Live Visual Screen (Admin · Low-Latency 12 FPS · Auto-Off When Hidden)</h4>
           <span id="admVisualBadge" class="badge neutral">OFF · 0% RENDER CPU</span>
         </div>
         <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap">
           <select id="admVisualBot" style="max-width:260px"></select>
-          <button class="primary sm" onclick="startLiveVisualSelected()">Watch Live (8 FPS)</button>
+          <button class="primary sm" onclick="startLiveVisualSelected()">Watch Live (12 FPS)</button>
           <button class="stop-btn sm" onclick="closeAdminViewer()">Stop Watching</button>
-          <span class="pair-meta">Automatically turns JVM 3D rendering OFF when closed, switched tab, or hidden.</span>
+          <span class="pair-meta">Pauses 3D background while watching and disables JVM rendering automatically when closed.</span>
         </div>
         <div id="admVisualBox" class="hidden">
           <div id="admVisualTitle" class="pair-meta" style="margin-bottom:6px"></div>
           <div class="screen-wrap" style="max-width:720px">
             <div id="admVisualFpsHud" class="fps-hud"></div>
-            <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:#05070c;display:block" />
+            <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:2px solid rgba(103,232,249,0.35);background:#05070c;display:block" />
           </div>
         </div>
       </div>
@@ -1289,18 +1220,16 @@ tr.row-susp td { opacity: 0.65; }
           <h4 style="margin:0">Global Mods Management (Applies to ALL Bots)</h4>
           <div class="inline-row">
             <button class="ghost sm" onclick="loadGlobalMods()">Refresh</button>
-            <button class="primary sm" onclick="restartAllBotsForMods()">Restart Running Bots to Apply</button>
+            <button class="primary sm" onclick="restartAllBotsForMods()">Restart Running Bots</button>
           </div>
         </div>
         <div class="inline-row" style="margin-bottom:10px;flex-wrap:wrap">
           <input id="admGlobalModFile" type="file" accept=".jar" style="max-width:320px" />
-          <button class="primary sm" onclick="uploadGlobalMod()">Upload Mod (.jar) Globally</button>
+          <button class="primary sm" onclick="uploadGlobalMod()">Upload Mod (.jar)</button>
           <span id="admGlobalModMsg" class="pair-meta"></span>
         </div>
         <table class="tbl">
-          <thead>
-            <tr><th>Mod File (.jar)</th><th>Status</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr>
-          </thead>
+          <thead><tr><th>Mod File (.jar)</th><th>Status</th><th>Size</th><th>SHA-256</th><th>Actions</th></tr></thead>
           <tbody id="admGlobalModsTbody"><tr><td colspan="5" style="color:var(--muted)">Loading global mods...</td></tr></tbody>
         </table>
       </div>
@@ -1322,15 +1251,13 @@ tr.row-susp td { opacity: 0.65; }
         <div class="modal-head" style="margin-bottom:8px">
           <h4 style="margin:0">All Instances — Live CPU / RAM / TPS &amp; Full Control</h4>
           <div class="inline-row">
-            <button class="ghost sm" onclick="loadTelemetry()">Refresh</button>
+            <button class="ghost sm" onclick="loadTelemetry(true)">Refresh</button>
             <button class="stop-btn sm" onclick="stopAllBots()">Stop ALL Instances</button>
           </div>
         </div>
         <div style="overflow:auto">
         <table class="tbl">
-          <thead>
-            <tr><th>Instance</th><th>State</th><th>Health</th><th>CPU</th><th>RAM</th><th>TPS</th><th>FPS</th><th>Mode</th><th>Control</th></tr>
-          </thead>
+          <thead><tr><th>Instance</th><th>State</th><th>Health</th><th>CPU</th><th>RAM</th><th>TPS</th><th>FPS</th><th>Mode</th><th>Control</th></tr></thead>
           <tbody id="admBotsTbody"><tr><td colspan="9" style="color:var(--muted)">Loading live telemetry...</td></tr></tbody>
         </table>
         </div>
@@ -1338,7 +1265,7 @@ tr.row-susp td { opacity: 0.65; }
 
       <div class="subbox" id="orphanBox">
         <div class="modal-head" style="margin-bottom:8px">
-          <h4 style="margin:0">Old / Untracked Processes Still Running (not shown as instances)</h4>
+          <h4 style="margin:0">Old / Untracked Processes Still Running</h4>
           <button class="stop-btn sm" onclick="killAllOrphans()">Kill All Old Processes</button>
         </div>
         <table class="tbl">
@@ -1382,17 +1309,18 @@ tr.row-susp td { opacity: 0.65; }
   </div>
 </div>
 
-<!-- ==================== CREATE FARM PAIR MODAL (90-DAY REFRESH TOKEN + 1-CLICK MS SIGN-IN + SSID) ==================== -->
+<!-- Scroll-Driven Minecraft Depth HUD -->
+<div class="depth-hud hidden" id="depthHud" aria-hidden="true">
+  <img class="mc-px" data-mc-icon="diamond" width="14" height="14" alt="" />
+  <span>DEPTH <strong id="depthY">Y: 64</strong></span>
+  <span id="depthBiome" style="color:var(--muted)">OVERWORLD</span>
+</div>
+
+<!-- ==================== CREATE FARM PAIR MODAL ==================== -->
 <div id="createPairModal" class="modal-bg">
   <div class="modal">
     <div class="modal-head">
-      <h3>
-        <svg class="mc-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1.5" y="1.5" width="13" height="13" rx="2" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
-          <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
-        </svg>
-        Create Farm Group (1 Leader + 1 Worker)
-      </h3>
+      <h3><img class="mc-px" data-mc-icon="crafting" width="20" height="20" alt="" /> Create Farm Group</h3>
       <button class="ghost sm" onclick="closeModal('createPairModal')">Close</button>
     </div>
     <div class="grid-2">
@@ -1406,9 +1334,8 @@ tr.row-susp td { opacity: 0.65; }
       </div>
     </div>
 
-    <!-- LEADER -->
     <div class="subbox">
-      <h4>Leader Bot (Places/reuses stash chests, runs /shop &amp; /order, leads build)</h4>
+      <h4><img class="mc-px" data-mc-icon="crown" width="16" height="16" alt="" /> Leader Bot (Stash · /shop · /order · Build)</h4>
       <div class="grid-2">
         <div class="field">
           <label>Username (auto-filled when verified)</label>
@@ -1426,14 +1353,14 @@ tr.row-susp td { opacity: 0.65; }
       </div>
       <input type="hidden" id="cpLeaderMsHandle" />
       <div class="field" id="cpLeaderRtRow">
-        <label>Microsoft 90-Day Refresh Token (auto-rotates &amp; refreshes 24h SSID automatically)</label>
+        <label>Microsoft 90-Day Refresh Token</label>
         <div class="inline-row">
           <input id="cpLeaderRt" type="password" placeholder="Paste Microsoft refresh_token (M.C5...)" autocomplete="off" />
           <button class="ghost sm" style="width:auto;white-space:nowrap" onclick="verifyRefreshToken('cpLeaderRt','cpLeaderUser','cpLeaderMsHandle','cpLeaderMsg')">Verify Token</button>
         </div>
       </div>
       <div class="field hidden" id="cpLeaderDevRow">
-        <button class="ms-btn sm" type="button" onclick="startMsDeviceLogin('Leader')">Sign In with Microsoft (Generates 90-Day Token)</button>
+        <button class="ms-btn sm" type="button" onclick="startMsDeviceLogin('Leader')">Sign In with Microsoft (90-Day Auto)</button>
         <div id="cpLeaderDevBox" class="device-box hidden"></div>
       </div>
       <div class="field hidden" id="cpLeaderTokRow">
@@ -1453,9 +1380,8 @@ tr.row-susp td { opacity: 0.65; }
       <div id="cpLeaderMsg" class="pair-meta"></div>
     </div>
 
-    <!-- WORKER -->
     <div class="subbox">
-      <h4>Worker Bot (Syncs /sethome 1 with Leader, places 55% /order share, co-builds)</h4>
+      <h4><img class="mc-px" data-mc-icon="helmet" width="16" height="16" alt="" /> Worker Bot (/sethome 1 Sync · 55% /order · Co-Build)</h4>
       <div class="grid-2">
         <div class="field">
           <label>Username (auto-filled when verified)</label>
@@ -1473,14 +1399,14 @@ tr.row-susp td { opacity: 0.65; }
       </div>
       <input type="hidden" id="cpWorkerMsHandle" />
       <div class="field" id="cpWorkerRtRow">
-        <label>Microsoft 90-Day Refresh Token (auto-rotates &amp; refreshes 24h SSID automatically)</label>
+        <label>Microsoft 90-Day Refresh Token</label>
         <div class="inline-row">
           <input id="cpWorkerRt" type="password" placeholder="Paste Microsoft refresh_token (M.C5...)" autocomplete="off" />
           <button class="ghost sm" style="width:auto;white-space:nowrap" onclick="verifyRefreshToken('cpWorkerRt','cpWorkerUser','cpWorkerMsHandle','cpWorkerMsg')">Verify Token</button>
         </div>
       </div>
       <div class="field hidden" id="cpWorkerDevRow">
-        <button class="ms-btn sm" type="button" onclick="startMsDeviceLogin('Worker')">Sign In with Microsoft (Generates 90-Day Token)</button>
+        <button class="ms-btn sm" type="button" onclick="startMsDeviceLogin('Worker')">Sign In with Microsoft (90-Day Auto)</button>
         <div id="cpWorkerDevBox" class="device-box hidden"></div>
       </div>
       <div class="field hidden" id="cpWorkerTokRow">
@@ -1503,7 +1429,7 @@ tr.row-susp td { opacity: 0.65; }
     <div id="cpErr" class="err"></div>
     <div class="inline-row" style="justify-content:flex-end;margin-top:12px">
       <button class="ghost" onclick="closeModal('createPairModal')">Cancel</button>
-      <button class="primary" onclick="submitCreatePair()">Create Farm Group</button>
+      <button class="start-btn" onclick="submitCreatePair()">Create Farm Group</button>
     </div>
   </div>
 </div>
@@ -1512,7 +1438,7 @@ tr.row-susp td { opacity: 0.65; }
 <div id="botAuthModal" class="modal-bg">
   <div class="modal" style="max-width:520px">
     <div class="modal-head">
-      <h3 id="baTitle">Update Bot Auth Token</h3>
+      <h3 id="baTitle"><img class="mc-px" data-mc-icon="clock" width="18" height="18" alt="" /> Update Bot Auth Token</h3>
       <button class="ghost sm" onclick="closeModal('botAuthModal')">Close</button>
     </div>
     <input type="hidden" id="baBotId" />
@@ -1545,7 +1471,7 @@ tr.row-susp td { opacity: 0.65; }
     <div id="baErr" class="err"></div>
     <div class="inline-row" style="justify-content:flex-end;margin-top:12px">
       <button class="ghost" onclick="closeModal('botAuthModal')">Cancel</button>
-      <button class="primary" onclick="saveBotAuthToken()">Save Token</button>
+      <button class="start-btn sm" onclick="saveBotAuthToken()">Save Token</button>
     </div>
   </div>
 </div>
@@ -1606,28 +1532,13 @@ tr.row-susp td { opacity: 0.65; }
           <input id="setDelay" type="number" min="0" max="500" />
         </div>
       </div>
-      <div class="check-row">
-        <span>Configure Crafters Automatically</span>
-        <input type="checkbox" id="setCrafter" />
-      </div>
-      <div class="check-row">
-        <span>Stop &amp; Disconnect When Staff Nearby</span>
-        <input type="checkbox" id="setStaff" />
-      </div>
-      <div class="check-row">
-        <span>Use /home 1 Stash Loop</span>
-        <input type="checkbox" id="setStash" />
-      </div>
-      <div class="check-row">
-        <span>Route Top Bulk Items via /order</span>
-        <input type="checkbox" id="setTop5" />
-      </div>
-      <div class="check-row">
-        <span>Skip Lava Placement</span>
-        <input type="checkbox" id="setSkipLava" />
-      </div>
+      <div class="check-row"><span>Configure Crafters Automatically</span><input type="checkbox" id="setCrafter" /></div>
+      <div class="check-row"><span>Stop &amp; Disconnect When Staff Nearby</span><input type="checkbox" id="setStaff" /></div>
+      <div class="check-row"><span>Use /home 1 Stash Loop</span><input type="checkbox" id="setStash" /></div>
+      <div class="check-row"><span>Route Top Bulk Items via /order</span><input type="checkbox" id="setTop5" /></div>
+      <div class="check-row"><span>Skip Lava Placement</span><input type="checkbox" id="setSkipLava" /></div>
       <div class="field" style="margin-top:10px">
-        <label>Trusted Players for /tpa &amp; /tpahere (comma-separated IGNs — Leader &amp; Worker are always trusted automatically)</label>
+        <label>Trusted Players for /tpa &amp; /tpahere (comma-separated IGNs — Leader &amp; Worker are always trusted)</label>
         <input id="setTrustedPlayers" type="text" placeholder="YourIGN, FriendIGN" />
       </div>
     </div>
@@ -1635,47 +1546,741 @@ tr.row-susp td { opacity: 0.65; }
     <div id="setErr" class="err"></div>
     <div class="inline-row" style="justify-content:flex-end;margin-top:12px">
       <button class="ghost" onclick="closeModal('settingsModal')">Cancel</button>
-      <button class="primary" onclick="savePairSettings()">Save &amp; Push to Bots</button>
+      <button class="start-btn sm" onclick="savePairSettings()">Save &amp; Push to Bots</button>
     </div>
   </div>
 </div>
 
 <!-- ==================== PUBLIC LIVE SCREEN MODAL ==================== -->
 <div id="liveScreenModal" class="modal-bg">
-  <div class="modal" style="max-width:780px">
+  <div class="modal" style="max-width:790px">
     <div class="modal-head">
-      <h3 id="pubScreenTitle" style="margin:0">Live Bot Screen</h3>
+      <h3 id="pubScreenTitle" style="margin:0"><img class="mc-px" data-mc-icon="eye" width="18" height="18" alt="" /> Live Bot Screen</h3>
       <button class="stop-btn sm" onclick="closePublicViewer()">Close Screen</button>
     </div>
     <div style="margin-bottom:10px">
       <div class="screen-wrap">
         <div id="pubScreenFpsHud" class="fps-hud"></div>
-        <img id="pubScreenImg" style="width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:#05070c;display:block" />
+        <img id="pubScreenImg" style="width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:10px;border:2px solid rgba(103,232,249,0.35);background:#05070c;display:block" />
       </div>
     </div>
     <div class="inline-row" style="gap:8px">
-      <input id="pubScreenCmd" placeholder="Send command or chat to this bot (e.g. /home 1, /bal, /tpa ...)" onkeydown="if(event.key==='Enter')sendPublicScreenChat()" />
-      <button class="primary sm" style="white-space:nowrap" onclick="sendPublicScreenChat()">Send</button>
+      <input id="pubScreenCmd" placeholder="Instant command or chat (e.g. /home 1, /bal, /tpa ...)" onkeydown="if(event.key==='Enter')sendPublicScreenChat()" />
+      <button class="start-btn sm" style="white-space:nowrap" onclick="sendPublicScreenChat()">Send</button>
     </div>
-    <div class="pair-meta" style="margin-top:6px">8 FPS on-demand stream — automatically turns rendering OFF when closed or hidden (0% idle CPU).</div>
+    <div class="pair-meta" style="margin-top:6px">Low-latency 12 FPS direct stream (X-Accel-Buffering: off) — automatically pauses background 3D &amp; stops rendering when closed.</div>
   </div>
 </div>
 
 <div id="toast" class="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js" defer></script>
 <script>
+/* ==================== AUTHENTIC 16x16 MINECRAFT PIXEL-ART TEXTURE & ICON GENERATOR ==================== */
+const MC_ICONS = {};
+
+function _makePixelCanvas(rows, palette, scale = 2) {
+  const h = rows.length, w = rows[0].length;
+  const c = document.createElement('canvas');
+  c.width = w * scale;
+  c.height = h * scale;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const ch = rows[y][x];
+      const col = palette[ch];
+      if (!col) continue;
+      ctx.fillStyle = col;
+      ctx.fillRect(x * scale, y * scale, scale, scale);
+    }
+  }
+  return c;
+}
+
+function buildMinecraftIcons() {
+  const specs = {
+    crafting: {
+      p: { '.': null, 'b': '#3b2412', 'w': '#9c6b3b', 'l': '#bd8a52', 'd': '#704a26', 'i': '#cbd5e1', 's': '#64748b', 'g': '#472d16' },
+      r: [
+        'bbbbbbbbbbbbbbbb',
+        'bllwlwlwlwlwlwlb',
+        'blgglgglgglggllb',
+        'bwwgwwgwwgwwgwwb',
+        'bllgllgllgllgllb',
+        'bggggggggggggggb',
+        'bddddddddddddddB'.replace('B', 'b'),
+        'bwwllwwiiwwllwwb',
+        'bwwllwisiwwllwwb',
+        'bddddwisiwdddddb',
+        'bwwllwwsiwwllwwb',
+        'bwwllwwdiwwllwwb',
+        'bddddwwdiwdddddb',
+        'bwwllwwbbwwllwwb',
+        'bddddddddddddddB'.replace('B', 'b'),
+        'bbbbbbbbbbbbbbbb',
+      ],
+    },
+    pickaxe: {
+      p: { '.': null, 'k': '#083344', 'c': '#06b6d4', 'a': '#22d3ee', 'h': '#a5f3fc', 'w': '#6b4220', 'o': '#a97142', 'b': '#3b2310' },
+      r: [
+        '................',
+        '....kkkkkkk.....',
+        '...kchhhacck....',
+        '..kcaaaaahack...',
+        '..kkcccccaahck..',
+        '....kkkkkbhack..',
+        '........bowack..',
+        '.......bow.kck..',
+        '......bow..kk...',
+        '.....bow........',
+        '....bow.........',
+        '...bow..........',
+        '..bow...........',
+        '.bwb............',
+        '.bb.............',
+        '................',
+      ],
+    },
+    chest: {
+      p: { '.': null, 'b': '#2b1a0c', 'd': '#6e451f', 'w': '#a66f34', 'l': '#c98e49', 'k': '#1e140b', 'i': '#e2e8f0', 's': '#64748b' },
+      r: [
+        '................',
+        '.bbbbbbbbbbbbbb.',
+        '.bllllllllllllb.',
+        '.blwwwwwwwwwwlb.',
+        '.blwwwwwwwwwwlb.',
+        '.bddddddddddddb.',
+        '.bkkkkkiikkkkkb.',
+        '.bdddddissddddb.',
+        '.blwwwwiiwwwwlb.',
+        '.blwwwwsswwwwlb.',
+        '.blwwwwwwwwwwlb.',
+        '.blwwwwwwwwwwlb.',
+        '.bddddddddddddb.',
+        '.bddddddddddddb.',
+        '.bbbbbbbbbbbbbb.',
+        '................',
+      ],
+    },
+    emerald: {
+      p: { '.': null, 'k': '#052e16', 'd': '#15803d', 'g': '#22c55e', 'l': '#4ade80', 'h': '#bbf7d0' },
+      r: [
+        '.....kkkkkk.....',
+        '....kllhhllk....',
+        '...klhgggghlk...',
+        '..klhglgglghlk..',
+        '..kgllgllgllgk..',
+        '..kgglgggglggk..',
+        '..kgglgggglggk..',
+        '..kgglgggglggk..',
+        '..kggdggggdggk..',
+        '..kggddggddggk..',
+        '..kdddgddgdddk..',
+        '...kddddddddk...',
+        '....kddddddk....',
+        '.....kkkkkk.....',
+        '................',
+        '................',
+      ],
+    },
+    diamond: {
+      p: { '.': null, 'k': '#083344', 'd': '#0891b2', 'c': '#22d3ee', 'l': '#67e8f9', 'h': '#ecfeff' },
+      r: [
+        '................',
+        '....kkkkkkkk....',
+        '...kllhhhhllk...',
+        '..klhccccccdlk..',
+        '.klhccclllccdlk.',
+        '.kcccllhhlcccdk.',
+        '.kcclhccccclcdk.',
+        '.kccccddddcccdk.',
+        '..kccddddddcdk..',
+        '...kcddddddck...',
+        '....kddddddk....',
+        '.....kddddk.....',
+        '......kddk......',
+        '.......kk.......',
+        '................',
+        '................',
+      ],
+    },
+    redstone: {
+      p: { '.': null, 'k': '#450a0a', 'd': '#991b1b', 'r': '#ef4444', 'h': '#fca5a5' },
+      r: [
+        '................',
+        '......kkk.......',
+        '....kkrhrkk.....',
+        '...krhrdrrrk....',
+        '..krrddrrrdrk...',
+        '.krrhrdrrhrdrk..',
+        '.krdrrrrrrddrk..',
+        '.krrddrhrrddrk..',
+        '..kddddrrdddk...',
+        '...kkkddddkk....',
+        '.....krhrk......',
+        '......kkk.......',
+        '................',
+        '................',
+        '................',
+        '................',
+      ],
+    },
+    pearl: {
+      p: { '.': null, 'k': '#042f2e', 'd': '#0f766e', 't': '#14b8a6', 'l': '#5eead4', 'h': '#ccfbf1' },
+      r: [
+        '................',
+        '.....kkkkkk.....',
+        '...kkddddddkk...',
+        '..kddttttttddk..',
+        '..kdttllllttdk..',
+        '.kdttlhhhllttdk.',
+        '.kdtllhlltlttdk.',
+        '.kdtllttttttddk.',
+        '.kdtttttddddtdk.',
+        '..kdttttdddddk..',
+        '..kdddddddddk...',
+        '...kkddddddkk...',
+        '.....kkkkkk.....',
+        '................',
+        '................',
+        '................',
+      ],
+    },
+    cmdblock: {
+      p: { '.': null, 'b': '#5c2d16', 'o': '#c26d3d', 'l': '#e0915f', 'k': '#1e293b', 'g': '#22c55e', 'h': '#86efac', 'c': '#38bdf8' },
+      r: [
+        'bbbbbbbbbbbbbbbb',
+        'bllllllllllllllb',
+        'blooookkkkoooool'.slice(0, 15) + 'b',
+        'bloookghgkkooolb',
+        'bloookhhgkkooolb',
+        'blookkkkkkkkoool'.slice(0, 15) + 'b',
+        'blookgccgkkkoool'.slice(0, 15) + 'b',
+        'blookcggckkkoool'.slice(0, 15) + 'b',
+        'blookkkkkkkkoool'.slice(0, 15) + 'b',
+        'bloookghgkkooolb',
+        'bloookgggkkooolb',
+        'blooookkkkoooool'.slice(0, 15) + 'b',
+        'boooooooooooooob',
+        'boooooooooooooob',
+        'bllllllllllllllb',
+        'bbbbbbbbbbbbbbbb',
+      ],
+    },
+    eye: {
+      p: { '.': null, 'k': '#022c22', 'd': '#065f46', 'g': '#10b981', 'l': '#6ee7b7', 'y': '#fef08a', 'p': '#0f172a' },
+      r: [
+        '................',
+        '.....kkkkkk.....',
+        '...kkdggggdkk...',
+        '..kdggllllggdk..',
+        '..kgllyyyyllgk..',
+        '.kdgllpppppllgk.',
+        '.kdgllpppppllgk.',
+        '.kdgllppyypllgk.',
+        '.kdggllppplggdk.',
+        '..kdggllllggdk..',
+        '..kddggggggddk..',
+        '...kkddddddkk...',
+        '.....kkkkkk.....',
+        '................',
+        '................',
+        '................',
+      ],
+    },
+    clock: {
+      p: { '.': null, 'k': '#422006', 'g': '#eab308', 'y': '#fef08a', 'b': '#1d4ed8', 's': '#60a5fa', 'n': '#0f172a' },
+      r: [
+        '.....kkkkkk.....',
+        '...kkggyyggkk...',
+        '..kggbbssbbggk..',
+        '..kgbbssssbbgk..',
+        '.kgbbssyyssbbgk.',
+        '.kgnnnnssnnnngk.',
+        '.kgnnnnyynnnngk.',
+        '.kgnnnnnnnnnngk.',
+        '.kgynnnnnnnnygk.',
+        '..kggnnnnnnggk..',
+        '..kgggynnygggk..',
+        '...kkggggggkk...',
+        '.....kkkkkk.....',
+        '................',
+        '................',
+        '................',
+      ],
+    },
+    crown: {
+      p: { '.': null, 'k': '#422006', 'd': '#ca8a04', 'g': '#facc15', 'h': '#fef08a', 'r': '#ef4444', 'c': '#22d3ee' },
+      r: [
+        '................',
+        '................',
+        '..kk...kk...kk..',
+        '.kghk.kghk.kghk.',
+        '.kggk.kggk.kggk.',
+        '.kggkkkggkkkggk.',
+        '.kggggggggggggk.',
+        '.kgggrggcgrgggk.',
+        '.kddddddddddddk.',
+        '.kggggggggggggk.',
+        '.kkkkkkkkkkkkkk.',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+      ],
+    },
+    helmet: {
+      p: { '.': null, 'k': '#083344', 'd': '#0891b2', 'c': '#22d3ee', 'l': '#67e8f9', 'h': '#cffafe' },
+      r: [
+        '................',
+        '....kkkkkkkk....',
+        '...kllhhhhllk...',
+        '..klhccccccclk..',
+        '..kcccccccccck..',
+        '..kcddddddddck..',
+        '..kcdkkcckkdck..',
+        '..kcdk.cc.kdck..',
+        '..kcdk.kk.kdck..',
+        '..kddk....kddk..',
+        '..kkkk....kkkk..',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+      ],
+    },
+  };
+  for (const [name, sp] of Object.entries(specs)) {
+    MC_ICONS[name] = _makePixelCanvas(sp.r, sp.p, 2).toDataURL('image/png');
+  }
+  document.querySelectorAll('img[data-mc-icon]').forEach(img => {
+    const key = img.getAttribute('data-mc-icon');
+    if (MC_ICONS[key]) img.src = MC_ICONS[key];
+  });
+}
+
+function mcIconHtml(name, size = 16) {
+  const src = MC_ICONS[name] || '';
+  return `<img class="mc-px" src="${src}" width="${size}" height="${size}" alt="" />`;
+}
+
+/* ==================== REAL THREE.JS WEBGL 3D MINECRAFT WORLD & VOXEL PICKAXE ==================== */
+const MC3D = {
+  worldReady: false,
+  paused: false,
+  targetTheme: 'pairs',
+  mouseX: 0,
+  mouseY: 0,
+  scrollNorm: 0,
+  diggerInit: false,
+  diggerActive: false,
+};
+
+function _makeBlockTexture(drawFn) {
+  const c = document.createElement('canvas');
+  c.width = 16;
+  c.height = 16;
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  drawFn(ctx);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function _noiseFill(ctx, baseColors, seed) {
+  let s = seed;
+  const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      ctx.fillStyle = baseColors[Math.floor(rand() * baseColors.length)];
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+}
+
+function initMinecraft3DWorld() {
+  if (MC3D.worldReady || typeof THREE === 'undefined') return;
+  const canvas = document.getElementById('mc3dCanvas');
+  if (!canvas) return;
+  MC3D.worldReady = true;
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+  } catch (_) {
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x070a12, 0.048);
+
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 80);
+  camera.position.set(0, 0, 12.5);
+
+  // Dynamic Real 3D Lights (shift smoothly by active tab!)
+  const amb = new THREE.AmbientLight(0x94a3b8, 0.9);
+  scene.add(amb);
+  const keyLight = new THREE.DirectionalLight(0xe0f2fe, 1.45);
+  keyLight.position.set(8, 12, 10);
+  scene.add(keyLight);
+  const emeraldLight = new THREE.PointLight(0x22c55e, 14, 34);
+  emeraldLight.position.set(-7, 4, 4);
+  scene.add(emeraldLight);
+  const diamondLight = new THREE.PointLight(0x22d3ee, 15, 34);
+  diamondLight.position.set(8, -3, 5);
+  scene.add(diamondLight);
+
+  // Authentic Procedural 16x16 Pixel-Art Minecraft Textures
+  const texGrassTop = _makeBlockTexture(ctx => _noiseFill(ctx, ['#4ade80', '#22c55e', '#16a34a', '#15803d'], 11));
+  const texDirt = _makeBlockTexture(ctx => _noiseFill(ctx, ['#7c4d2b', '#6b4226', '#5c381f', '#855633'], 23));
+  const texGrassSide = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#7c4d2b', '#6b4226', '#5c381f', '#855633'], 31);
+    for (let x = 0; x < 16; x++) {
+      const drop = 3 + ((x * 7 + 3) % 4);
+      for (let y = 0; y < drop; y++) {
+        ctx.fillStyle = y < 2 ? '#4ade80' : '#22c55e';
+        ctx.fillRect(x, y, 1, 1);
+      }
+    }
+  });
+  const texCraftTop = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#b68249', '#a4713b', '#936231'], 41);
+    ctx.fillStyle = '#4a2f16';
+    ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1);
+    ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16);
+    for (const p of [5, 10]) { ctx.fillRect(p, 2, 1, 12); ctx.fillRect(2, p, 12, 1); }
+  });
+  const texCraftSide = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#9c6b3b', '#8b5a2b', '#ad7a46'], 53);
+    ctx.fillStyle = '#4a2f16';
+    ctx.fillRect(0, 0, 16, 2); ctx.fillRect(0, 14, 16, 2);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(4, 4, 2, 7); ctx.fillRect(10, 4, 3, 2); ctx.fillRect(11, 6, 1, 6);
+  });
+  const texDeepslateDia = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#1e293b', '#273549', '#334155', '#172030'], 67);
+    ctx.fillStyle = '#22d3ee';
+    [[3,3,3,2],[10,4,3,3],[5,9,3,3],[11,11,3,2]].forEach(([x,y,w,h]) => ctx.fillRect(x,y,w,h));
+    ctx.fillStyle = '#a5f3fc';
+    [[4,3,1,1],[11,5,1,1],[6,10,1,1],[12,11,1,1]].forEach(([x,y,w,h]) => ctx.fillRect(x,y,w,h));
+  });
+  const texEmerald = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#16a34a', '#22c55e', '#4ade80'], 79);
+    ctx.fillStyle = '#86efac';
+    ctx.fillRect(3, 3, 10, 2); ctx.fillRect(3, 3, 2, 10);
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(3, 12, 10, 2); ctx.fillRect(12, 3, 2, 11);
+    ctx.fillStyle = '#bbf7d0';
+    ctx.fillRect(6, 6, 4, 4);
+  });
+  const texObsidian = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#0f1020', '#16162b', '#1e1b38', '#0a0b16'], 97);
+    ctx.fillStyle = '#6d28d9';
+    [[2,4,2,2],[11,3,2,1],[6,11,3,2],[12,10,2,2]].forEach(([x,y,w,h]) => ctx.fillRect(x,y,w,h));
+  });
+  const texChestFront = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#a66f34', '#94602a', '#b57b3c'], 109);
+    ctx.fillStyle = '#3b2412';
+    ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1);
+    ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16);
+    ctx.fillRect(1, 5, 14, 1);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(7, 4, 2, 4);
+  });
+
+  const mGrass = [
+    new THREE.MeshStandardMaterial({ map: texGrassSide, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: texGrassSide, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: texGrassTop, roughness: 0.8 }),
+    new THREE.MeshStandardMaterial({ map: texDirt, roughness: 0.9 }),
+    new THREE.MeshStandardMaterial({ map: texGrassSide, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: texGrassSide, roughness: 0.85 }),
+  ];
+  const mCraft = [
+    new THREE.MeshStandardMaterial({ map: texCraftSide, roughness: 0.78 }),
+    new THREE.MeshStandardMaterial({ map: texCraftSide, roughness: 0.78 }),
+    new THREE.MeshStandardMaterial({ map: texCraftTop, roughness: 0.72 }),
+    new THREE.MeshStandardMaterial({ map: texDirt, roughness: 0.85 }),
+    new THREE.MeshStandardMaterial({ map: texCraftSide, roughness: 0.78 }),
+    new THREE.MeshStandardMaterial({ map: texCraftSide, roughness: 0.78 }),
+  ];
+  const mDiaOre = new THREE.MeshStandardMaterial({ map: texDeepslateDia, emissive: 0x06b6d4, emissiveIntensity: 0.28, roughness: 0.52, metalness: 0.25 });
+  const mEmerald = new THREE.MeshStandardMaterial({ map: texEmerald, emissive: 0x16a34a, emissiveIntensity: 0.25, roughness: 0.32, metalness: 0.35 });
+  const mObsidian = new THREE.MeshStandardMaterial({ map: texObsidian, emissive: 0x4c1d95, emissiveIntensity: 0.22, roughness: 0.45, metalness: 0.3 });
+  const mChest = new THREE.MeshStandardMaterial({ map: texChestFront, roughness: 0.75 });
+
+  const blockMats = [mGrass, mCraft, mDiaOre, mEmerald, mObsidian, mChest];
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const cubes = [];
+  const placements = [
+    [-7.8, 3.8, -2.5, 1.35, 1], [8.2, 3.4, -3.2, 1.25, 2], [-9.2, -1.8, -4.5, 1.5, 0],
+    [9.4, -2.2, -3.8, 1.35, 3], [-5.2, -4.6, -5.5, 1.15, 5], [5.8, -5.2, -5.0, 1.25, 4],
+    [-11.5, 1.5, -7.5, 1.7, 2], [11.2, 0.8, -8.2, 1.65, 1], [-3.8, 5.6, -6.5, 1.1, 3],
+    [3.9, 5.2, -7.2, 1.15, 0], [-6.8, -8.2, -4.8, 1.4, 2], [7.2, -8.8, -5.2, 1.45, 4],
+    [0.4, -7.2, -8.5, 1.55, 2], [-10.0, -6.4, -7.0, 1.3, 4], [10.4, -6.0, -7.4, 1.35, 2],
+    [-2.5, -10.8, -6.0, 1.3, 3], [4.2, -11.4, -6.4, 1.4, 2],
+  ];
+
+  const worldGroup = new THREE.Group();
+  scene.add(worldGroup);
+
+  placements.forEach(([x, y, z, s, matIdx], idx) => {
+    const mesh = new THREE.Mesh(geo, blockMats[matIdx % blockMats.length]);
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(s);
+    mesh.rotation.set(idx * 0.6, idx * 0.9, 0);
+    worldGroup.add(mesh);
+    cubes.push({
+      mesh,
+      baseY: y,
+      speedY: 0.22 + (idx % 5) * 0.06,
+      speedX: 0.14 + (idx % 4) * 0.05,
+      bobAmp: 0.25 + (idx % 3) * 0.12,
+      phase: idx * 1.17,
+    });
+  });
+
+  // Real 3D Glowing Enchantment / Ore Particles
+  const pCount = 260;
+  const pPos = new Float32Array(pCount * 3);
+  const pCol = new Float32Array(pCount * 3);
+  const colChoices = [new THREE.Color(0x4ade80), new THREE.Color(0x22d3ee), new THREE.Color(0xc084fc), new THREE.Color(0xfde047)];
+  for (let i = 0; i < pCount; i++) {
+    pPos[i * 3] = (Math.random() - 0.5) * 32;
+    pPos[i * 3 + 1] = (Math.random() - 0.5) * 26 - 3;
+    pPos[i * 3 + 2] = -Math.random() * 18 + 2;
+    const c = colChoices[i % colChoices.length];
+    pCol[i * 3] = c.r; pCol[i * 3 + 1] = c.g; pCol[i * 3 + 2] = c.b;
+  }
+  const pGeo = new THREE.BufferGeometry();
+  pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+  pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+  const pMat = new THREE.PointsMaterial({ size: 0.11, vertexColors: true, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false });
+  const particles = new THREE.Points(pGeo, pMat);
+  worldGroup.add(particles);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  }, { passive: true });
+
+  window.addEventListener('pointermove', e => {
+    MC3D.mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
+    MC3D.mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
+  }, { passive: true });
+
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clock = new THREE.Clock();
+  const cEmerald = new THREE.Color(0x22c55e);
+  const cDiamond = new THREE.Color(0x22d3ee);
+  const cAmethyst = new THREE.Color(0xa855f7);
+  const cGold = new THREE.Color(0xf59e0b);
+
+  function animate() {
+    requestAnimationFrame(animate);
+    if (MC3D.paused || document.hidden) return;
+    const dt = Math.min(clock.getDelta(), 0.05);
+    const t = clock.elapsedTime;
+
+    if (!reduceMotion) {
+      for (let i = 0; i < cubes.length; i++) {
+        const c = cubes[i];
+        c.mesh.rotation.y += c.speedY * dt;
+        c.mesh.rotation.x += c.speedX * dt;
+        c.mesh.position.y = c.baseY + Math.sin(t * 0.9 + c.phase) * c.bobAmp;
+      }
+      particles.rotation.y = t * 0.025;
+      particles.position.y = Math.sin(t * 0.35) * 0.45;
+    }
+
+    // Smooth Scroll-Driven 3D Fly-Through + Mouse Parallax
+    const targetCamX = MC3D.mouseX * 1.35;
+    const targetCamY = -MC3D.mouseY * 0.9 - MC3D.scrollNorm * 6.2 - (MC3D.targetTheme === 'digger' ? 3.2 : 0);
+    camera.position.x += (targetCamX - camera.position.x) * 0.05;
+    camera.position.y += (targetCamY - camera.position.y) * 0.06;
+    camera.lookAt(0, camera.position.y - 0.4, -5);
+
+    // Smooth Tab-Reactive 3D Lighting
+    const tgt1 = MC3D.targetTheme === 'digger' ? cDiamond : (MC3D.targetTheme === 'admin' ? cGold : cEmerald);
+    const tgt2 = MC3D.targetTheme === 'digger' ? cAmethyst : (MC3D.targetTheme === 'admin' ? cEmerald : cDiamond);
+    emeraldLight.color.lerp(tgt1, 0.04);
+    diamondLight.color.lerp(tgt2, 0.04);
+
+    renderer.render(scene, camera);
+  }
+  animate();
+}
+
+function initDigger3DPickaxe() {
+  if (MC3D.diggerInit || typeof THREE === 'undefined') return;
+  const canvas = document.getElementById('digger3dCanvas');
+  const frame = document.getElementById('digger3dFrame');
+  if (!canvas || !frame) return;
+  MC3D.diggerInit = true;
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  } catch (_) {
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  renderer.setSize(frame.clientWidth || 280, frame.clientHeight || 240);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, (frame.clientWidth || 280) / (frame.clientHeight || 240), 0.1, 40);
+  camera.position.set(0, 0.3, 6.2);
+
+  scene.add(new THREE.AmbientLight(0xdbeafe, 1.0));
+  const dl = new THREE.DirectionalLight(0xffffff, 1.5);
+  dl.position.set(4, 7, 6);
+  scene.add(dl);
+  const pl = new THREE.PointLight(0x22d3ee, 14, 18);
+  pl.position.set(-2.5, 2.5, 3);
+  scene.add(pl);
+
+  // Real 3D Extruded Voxel Minecraft Diamond Pickaxe (built from true 3D cubes!)
+  const pickGroup = new THREE.Group();
+  const vGeo = new THREE.BoxGeometry(0.24, 0.24, 0.24);
+  const mDia = new THREE.MeshStandardMaterial({ color: 0x22d3ee, emissive: 0x06b6d4, emissiveIntensity: 0.35, roughness: 0.22, metalness: 0.4 });
+  const mDiaHi = new THREE.MeshStandardMaterial({ color: 0xa5f3fc, emissive: 0x22d3ee, emissiveIntensity: 0.45, roughness: 0.15, metalness: 0.5 });
+  const mWood = new THREE.MeshStandardMaterial({ color: 0x9a6533, roughness: 0.82 });
+  const mWoodDk = new THREE.MeshStandardMaterial({ color: 0x6b4220, roughness: 0.88 });
+
+  const pattern = [
+    '..HHHHHH...',
+    '.HDDDDDDH..',
+    '.DD...DDHD.',
+    '......WDDH.',
+    '.....W..DD.',
+    '....W......',
+    '...W.......',
+    '..W........',
+    '.w.........',
+    'w..........',
+  ];
+  for (let r = 0; r < pattern.length; r++) {
+    for (let c = 0; c < pattern[r].length; c++) {
+      const ch = pattern[r][c];
+      if (ch === '.') continue;
+      const mat = ch === 'H' ? mDiaHi : (ch === 'D' ? mDia : (ch === 'W' ? mWood : mWoodDk));
+      const vox = new THREE.Mesh(vGeo, mat);
+      vox.position.set((c - 5) * 0.24, (5 - r) * 0.24 + 0.3, 0);
+      pickGroup.add(vox);
+    }
+  }
+  scene.add(pickGroup);
+
+  // Glowing 3D Deepslate Diamond Ore Pedestal underneath
+  const oreTex = _makeBlockTexture(ctx => {
+    _noiseFill(ctx, ['#1e293b', '#273549', '#334155'], 88);
+    ctx.fillStyle = '#22d3ee';
+    [[2,3,4,3],[10,4,3,3],[4,10,4,3],[11,11,3,2]].forEach(([x,y,w,h]) => ctx.fillRect(x,y,w,h));
+    ctx.fillStyle = '#cffafe';
+    [[3,3,2,1],[11,5,1,1],[5,11,1,1]].forEach(([x,y,w,h]) => ctx.fillRect(x,y,w,h));
+  });
+  const oreMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 1.15, 1.15),
+    new THREE.MeshStandardMaterial({ map: oreTex, emissive: 0x06b6d4, emissiveIntensity: 0.35, roughness: 0.45, metalness: 0.25 })
+  );
+  oreMesh.position.set(1.0, -1.15, -0.5);
+  scene.add(oreMesh);
+
+  let dragging = false, prevX = 0, prevY = 0, rotY = 0.4, rotX = 0.15;
+  frame.addEventListener('pointerdown', e => { dragging = true; prevX = e.clientX; prevY = e.clientY; });
+  window.addEventListener('pointerup', () => { dragging = false; });
+  window.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    rotY += (e.clientX - prevX) * 0.012;
+    rotX = Math.max(-0.8, Math.min(0.8, rotX + (e.clientY - prevY) * 0.01));
+    prevX = e.clientX; prevY = e.clientY;
+  });
+
+  const clk = new THREE.Clock();
+  function renderDigger() {
+    requestAnimationFrame(renderDigger);
+    if (!MC3D.diggerActive || MC3D.paused || document.hidden) return;
+    const t = clk.elapsedTime;
+    if (!dragging) rotY += 0.011;
+    pickGroup.rotation.y = rotY;
+    pickGroup.rotation.x = rotX + Math.sin(t * 1.4) * 0.08;
+    pickGroup.position.y = Math.sin(t * 2.0) * 0.16 + 0.1;
+    oreMesh.rotation.y = -t * 0.45;
+    oreMesh.rotation.x = 0.35;
+    renderer.render(scene, camera);
+  }
+  renderDigger();
+}
+
+/* ==================== SCROLL EFFECTS, DEPTH HUD & INTERACTIVE 3D CARD TILT ==================== */
+let _revealObs = null;
+function attachRevealAndTilt(root = document) {
+  if (!_revealObs && 'IntersectionObserver' in window) {
+    _revealObs = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting) {
+          en.target.classList.add('in');
+          _revealObs.unobserve(en.target);
+        }
+      });
+    }, { threshold: 0.05 });
+  }
+  root.querySelectorAll('.reveal:not(.in)').forEach(el => {
+    if (_revealObs) _revealObs.observe(el);
+    else el.classList.add('in');
+  });
+
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) return;
+  root.querySelectorAll('[data-tilt="1"]').forEach(card => {
+    if (card._tiltBound) return;
+    card._tiltBound = true;
+    card.addEventListener('pointermove', e => {
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5;
+      const py = (e.clientY - r.top) / r.height - 0.5;
+      card.style.transform = `perspective(850px) rotateX(${(-py * 5).toFixed(2)}deg) rotateY(${(px * 6).toFixed(2)}deg) translateY(-2px)`;
+    });
+    card.addEventListener('pointerleave', () => {
+      card.style.transform = '';
+    });
+  });
+}
+
+window.addEventListener('scroll', () => {
+  const maxS = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+  MC3D.scrollNorm = Math.min(1, Math.max(0, window.scrollY / maxS));
+  const tb = document.getElementById('mainTopbar');
+  if (tb) tb.classList.toggle('scrolled', window.scrollY > 18);
+  const yVal = Math.round(64 - MC3D.scrollNorm * 123);
+  const dy = document.getElementById('depthY');
+  const db = document.getElementById('depthBiome');
+  if (dy) dy.textContent = `Y: ${yVal}`;
+  if (db) db.textContent = yVal > 20 ? 'OVERWORLD' : (yVal > -20 ? 'STONE CAVES' : 'DEEPSLATE');
+}, { passive: true });
+
+/* ==================== APPLICATION LOGIC (ZERO-JANK DIFF RENDERING + INSTANT COMMANDS) ==================== */
 let currentRole = null;
 let pairsCache = [];
 let botsCache = [];
 let pollTimer = null;
 let _devicePollTimers = {};
+let _lastPairsSig = '';
+let _activeTab = 'pairs';
 
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(el._t);
-  el._t = setTimeout(() => el.classList.remove('show'), 3400);
+  el._t = setTimeout(() => el.classList.remove('show'), 3200);
 }
 
 async function api(url, opts = {}) {
@@ -1699,7 +2304,7 @@ function toggleAdminLogin(showAdmin) {
   document.getElementById('adminLoginForm').classList.toggle('hidden', !showAdmin);
   document.getElementById('authSubtitle').textContent = showAdmin
     ? 'Administrator sign in.'
-    : 'Sign in with your access key to manage your Farm Groups.';
+    : 'Sign in with your access key to control your Minecraft Farm Groups.';
   showAuthSetupHint(showAdmin);
 }
 
@@ -1790,11 +2395,15 @@ async function doLogout() {
   currentRole = null;
   if (pollTimer) clearInterval(pollTimer);
   document.getElementById('appView').classList.add('hidden');
+  document.getElementById('depthHud').classList.add('hidden');
   document.getElementById('authView').classList.remove('hidden');
   toggleAdminLogin(false);
 }
 
 function switchTab(tab) {
+  _activeTab = tab;
+  MC3D.targetTheme = tab;
+  MC3D.diggerActive = (tab === 'digger');
   if (tab !== 'admin') closeAdminViewer();
   document.getElementById('viewPairs').classList.toggle('hidden', tab !== 'pairs');
   document.getElementById('viewDigger').classList.toggle('hidden', tab !== 'digger');
@@ -1802,7 +2411,13 @@ function switchTab(tab) {
   document.getElementById('tabPairs').classList.toggle('active', tab === 'pairs');
   document.getElementById('tabDigger').classList.toggle('active', tab === 'digger');
   document.getElementById('tabAdmin').classList.toggle('active', tab === 'admin');
-  if (tab === 'admin' && currentRole === 'admin') loadAdminData();
+  if (tab === 'digger') {
+    setTimeout(() => { initDigger3DPickaxe(); attachRevealAndTilt(document.getElementById('viewDigger')); }, 30);
+  } else if (tab === 'admin' && currentRole === 'admin') {
+    loadAdminData();
+  } else if (tab === 'pairs') {
+    refreshAll(true);
+  }
 }
 
 function openModal(id) { document.getElementById(id).classList.add('open'); }
@@ -1823,7 +2438,7 @@ function formatExpiry(ts) {
   if (diff <= 0) return 'Expired';
   const days = Math.floor(diff / 86400);
   const hrs = Math.floor((diff % 86400) / 3600);
-  return days > 0 ? `${days}d ${hrs}h left` : `${hrs}h left`;
+  return days > 0 ? `${days}d ${hrs}h` : `${hrs}h left`;
 }
 
 function formatTokenCountdown(expTs) {
@@ -1874,34 +2489,35 @@ async function initApp() {
     }
     document.getElementById('authView').classList.add('hidden');
     document.getElementById('appView').classList.remove('hidden');
+    document.getElementById('depthHud').classList.remove('hidden');
     const pill = document.getElementById('rolePill');
     pill.textContent = currentRole.toUpperCase();
     pill.classList.toggle('admin', currentRole === 'admin');
     document.getElementById('tabAdmin').classList.toggle('hidden', currentRole !== 'admin');
+    attachRevealAndTilt(document);
     if (currentRole === 'admin' && wantsAdminRoute()) {
       switchTab('admin');
     }
-    await refreshAll();
+    await refreshAll(true);
     if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(refreshAll, 3000);
+    pollTimer = setInterval(() => {
+      if (!document.hidden && _activeTab !== 'digger') refreshAll(false);
+    }, 3000);
   } catch (e) {
     document.getElementById('authView').classList.remove('hidden');
     document.getElementById('appView').classList.add('hidden');
   }
 }
 
-async function refreshAll() {
+async function refreshAll(forceRender = false) {
   if (!currentRole) return;
   try {
     const data = await api('/api/pairs');
     pairsCache = data.pairs || [];
     renderKpis(data);
-    renderPairs(pairsCache);
-    if (currentRole === 'admin' && !document.getElementById('viewAdmin').classList.contains('hidden')) {
-      const bdata = await api('/api/bots');
-      botsCache = bdata.bots || [];
-      renderAdminBots(botsCache);
-      loadTelemetry();
+    renderPairs(pairsCache, forceRender);
+    if (currentRole === 'admin' && _activeTab === 'admin') {
+      loadTelemetry(false);
     }
   } catch (e) {
     if (String(e.message).includes('Authentication')) doLogout();
@@ -1914,7 +2530,7 @@ function renderKpis(data) {
   const maxPairs = data.max_pairs != null ? data.max_pairs : '∞';
   document.getElementById('kpiPairs').textContent = `${activePairs} / ${maxPairs}`;
   const onlineBots = pairs.reduce((acc, p) => acc + (p.leader?.mc_running ? 1 : 0) + (p.worker?.mc_running ? 1 : 0), 0);
-  document.getElementById('kpiBotsSub').textContent = `${onlineBots} bots running`;
+  document.getElementById('kpiBotsSub').textContent = `${onlineBots} bots online`;
 
   const avgPct = pairs.length ? (pairs.reduce((a, p) => a + (p.progress?.pct || 0), 0) / pairs.length) : 0;
   const totBuilt = pairs.reduce((a, p) => a + (p.progress?.built || 0), 0);
@@ -1923,10 +2539,10 @@ function renderKpis(data) {
 
   const alerts = data.alerts || 0;
   document.getElementById('kpiAlerts').textContent = String(alerts);
-  document.getElementById('kpiAlerts').style.color = alerts > 0 ? 'var(--red)' : 'var(--emerald-hi)';
+  document.getElementById('kpiAlerts').style.color = alerts > 0 ? 'var(--redstone-hi)' : 'var(--emerald-hi)';
   document.getElementById('kpiAlertsSub').textContent = alerts > 0 ? `${alerts} group(s) need attention` : '0 loops detected';
 
-  document.getElementById('kpiSub').textContent = currentRole === 'admin' ? 'Admin' : formatExpiry(data.expires_at);
+  document.getElementById('kpiSub').textContent = currentRole === 'admin' ? 'ADMIN' : formatExpiry(data.expires_at);
   const cm = data.container_metrics;
   document.getElementById('kpiSubDetail').textContent = currentRole === 'admin' && cm
     ? `CPU ${cm.cpu.pct}% · RAM ${cm.ram.used_gb}/${cm.ram.total_gb} GB`
@@ -1956,11 +2572,11 @@ function renderBotMini(bot, roleLabel) {
   if (sess === 'invalid') {
     tokPill = `<span class="tok-pill bad">Token Expired</span>`;
   } else if (hasRt) {
-    tokPill = `<span class="tok-pill auto">90d Auto-Refresh${expStr ? ' · ' + expStr : ''}</span>`;
+    tokPill = `<span class="tok-pill auto">${mcIconHtml('clock', 12)} 90d Auto${expStr ? ' · ' + expStr : ''}</span>`;
   } else if (sess === 'cracked') {
-    tokPill = `<span class="tok-pill off">Offline Mode</span>`;
+    tokPill = `<span class="tok-pill off">Offline</span>`;
   } else {
-    tokPill = `<span class="tok-pill ssid">24h SSID${sess === 'valid' ? ' · Valid' : ''}${expStr ? ' · ' + expStr : ''}</span>`;
+    tokPill = `<span class="tok-pill ssid">24h SSID${sess === 'valid' ? ' · OK' : ''}${expStr ? ' · ' + expStr : ''}</span>`;
   }
 
   const ping = bot.last_ping?.ok ? `${bot.last_ping.ping_ms}ms` : (bot.proxy?.enabled ? 'SOCKS5' : 'Direct');
@@ -1968,26 +2584,27 @@ function renderBotMini(bot, roleLabel) {
   const fpsTxt = (typeof bot.mc_fps === 'number' && bot.mc_running) ? ` · ${bot.mc_fps} FPS` : '';
   const inpId = 'cmd_' + String(bot.id || '').replace(/[^a-zA-Z0-9_-]/g, '_');
   const isLive = Boolean(bot.running || bot.mc_running);
+  const roleIco = roleLabel === 'Leader' ? 'crown' : 'helmet';
   const botCtlBtn = isLive
     ? `<button class="ghost xs" onclick="botQuickAction('${esc(bot.id)}','stop')">Disconnect</button>`
     : `<button class="primary xs" onclick="botQuickAction('${esc(bot.id)}','start')">Launch</button>`;
   const refreshTokBtn = hasRt
-    ? `<button class="ghost xs" title="Refresh 24h SSID now from 90-day refresh token" onclick="refreshBotTokenNow('${esc(bot.id)}','${esc(bot.username)}')">Refresh SSID</button>`
+    ? `<button class="ghost xs" title="Refresh 24h SSID now from 90-day refresh token" onclick="refreshBotTokenNow('${esc(bot.id)}','${esc(bot.username)}')">Refresh</button>`
     : '';
   return `
     <div class="bot-mini">
       <div class="bot-mini-top">
-        <span class="bot-mini-name">${esc(bot.username)}</span>
+        <span class="bot-mini-name">${mcIconHtml(roleIco, 15)} ${esc(bot.username)}</span>
         <div class="inline-row" style="gap:5px;flex-wrap:wrap">
           ${botCtlBtn}
-          ${isLive ? `<button class="ghost xs" onclick="openPublicViewer('${esc(bot.id)}','${esc(bot.username)}')">Live Screen</button>` : ''}
+          ${isLive ? `<button class="ghost xs" onclick="openPublicViewer('${esc(bot.id)}','${esc(bot.username)}')">${mcIconHtml('eye', 13)} Screen</button>` : ''}
           <span class="role-tag ${roleLabel === 'Worker' ? 'worker' : ''}">${roleLabel}</span>
         </div>
       </div>
       <div class="bot-mini-sub">
-        Status: <strong style="color:${bot.mc_running ? '#6ee7b7' : 'var(--text)'}">${stateTxt}</strong>${fpsTxt} · ${esc(bot.proxy?.server_host || 'donutsmp.net')} (${ping})
+        Status: <strong style="color:${bot.mc_running ? '#86efac' : '#e2e8f0'}">${stateTxt}</strong>${fpsTxt} · ${esc(bot.proxy?.server_host || 'donutsmp.net')} (${ping})
       </div>
-      <div class="inline-row" style="gap:6px;flex-wrap:wrap;margin-top:4px">
+      <div class="inline-row" style="gap:6px;flex-wrap:wrap;margin-top:5px">
         ${tokPill}
         ${refreshTokBtn}
         <button class="ghost xs" onclick="openBotAuthModal('${esc(bot.id)}','${esc(bot.username)}')">Token</button>
@@ -2018,13 +2635,13 @@ function renderScreenFpsHud(elId, stats, rttMs, showAdminMeta) {
     return;
   }
   const sfps = Number(stats.stream_fps || 0).toFixed(1);
-  const cap = stats.stream_cap_fps || 8;
-  const sCls = Number(stats.stream_fps || 0) >= Math.max(4, cap - 2) ? 'ok' : (Number(stats.stream_fps || 0) > 0 ? 'warn' : '');
+  const cap = stats.stream_cap_fps || 12;
+  const sCls = Number(stats.stream_fps || 0) >= Math.max(5, cap - 3) ? 'ok' : (Number(stats.stream_fps || 0) > 0 ? 'warn' : '');
   const mcPill = (typeof stats.mc_fps === 'number')
     ? `<span class="fps-pill ${stats.mc_fps >= 15 ? 'ok' : 'warn'}">MC: ${stats.mc_fps} FPS</span>`
     : `<span class="fps-pill ${stats.live_render_active ? 'ok' : ''}">${stats.live_render_active ? '3D: ON' : '3D: Starting...'}</span>`;
   const netCls = rttMs <= 180 ? 'ok' : 'warn';
-  const netPill = `<span class="fps-pill ${netCls}">Net: ${rttMs}ms${stats.frame_kb ? ' · ' + stats.frame_kb + ' KB/f' : ''}</span>`;
+  const netPill = `<span class="fps-pill ${netCls}">Net: ${rttMs}ms${stats.frame_kb ? ' · ' + stats.frame_kb + ' KB' : ''}</span>`;
   const admPill = (showAdminMeta && stats.tps != null)
     ? `<span class="fps-pill">TPS: ${Number(stats.tps).toFixed(1)}${stats.cpu_pct != null ? ' · CPU ' + Math.round(stats.cpu_pct) + '%' : ''}</span>`
     : '';
@@ -2043,7 +2660,8 @@ async function pollStreamStats(botId, elId, showAdminMeta) {
 function openPublicViewer(botId, name) {
   if (_publicVisualBotId && _publicVisualBotId !== botId) closePublicViewer();
   _publicVisualBotId = botId;
-  document.getElementById('pubScreenTitle').textContent = `Live Screen — ${name}`;
+  MC3D.paused = true; // Free 100% browser GPU for zero-lag Live Screen decoding!
+  document.getElementById('pubScreenTitle').innerHTML = `${mcIconHtml('eye', 18)} Live Screen — ${esc(name)}`;
   document.getElementById('pubScreenImg').src = `/api/stream/${encodeURIComponent(botId)}?t=${Date.now()}`;
   document.getElementById('pubScreenCmd').value = '';
   renderScreenFpsHud('pubScreenFpsHud', null, 0, false);
@@ -2052,12 +2670,13 @@ function openPublicViewer(botId, name) {
   if (_pubFpsTimer) clearInterval(_pubFpsTimer);
   _pubFpsTimer = setInterval(() => {
     if (_publicVisualBotId) pollStreamStats(_publicVisualBotId, 'pubScreenFpsHud', false);
-  }, 1000);
+  }, 1500);
 }
 
 function closePublicViewer() {
   const prevId = _publicVisualBotId;
   _publicVisualBotId = null;
+  if (!_activeVisualBotId) MC3D.paused = false;
   if (_pubFpsTimer) { clearInterval(_pubFpsTimer); _pubFpsTimer = null; }
   const img = document.getElementById('pubScreenImg');
   if (img) img.src = '';
@@ -2072,10 +2691,10 @@ function closePublicViewer() {
 }
 
 async function botQuickAction(botId, act) {
+  showToast(act === 'start' ? `Launching ${botId}...` : `Disconnecting ${botId}...`);
   try {
     await api(`/api/bots/${encodeURIComponent(botId)}/${act}`, { method: 'POST', body: '{}' });
-    showToast(act === 'start' ? `Launching ${botId} (IDLE — ready for Do Basics / TP)...` : `Disconnected ${botId}.`);
-    await refreshAll();
+    await refreshAll(true);
   } catch (e) {
     showToast('Error: ' + e.message);
   }
@@ -2085,9 +2704,8 @@ async function refreshBotTokenNow(botId, username) {
   showToast(`Refreshing 24h SSID for ${username}...`);
   try {
     const res = await api(`/api/bots/${encodeURIComponent(botId)}/refresh-token`, { method: 'POST', body: '{}' });
-    if (res.refreshed) showToast(`Refreshed ${res.username || username} — valid for 24h!`);
-    else showToast(`Token for ${username} is already fresh.`);
-    await refreshAll();
+    showToast(res.refreshed ? `Refreshed ${res.username || username} — valid 24h!` : `${username} token is fresh.`);
+    await refreshAll(true);
   } catch (e) {
     showToast('Refresh failed: ' + e.message);
   }
@@ -2098,19 +2716,24 @@ async function sendBotChat(botId, inputId) {
   if (!inp) return;
   const text = inp.value.trim();
   if (!text) return;
+  inp.value = '';
+  const t0 = performance.now();
   try {
     await api(`/api/bots/${encodeURIComponent(botId)}/chat`, { method: 'POST', body: JSON.stringify({ text }) });
-    inp.value = '';
-    showToast(`Sent to ${botId}: ${text}`);
+    const ms = Math.max(1, Math.round(performance.now() - t0));
+    showToast(`Sent (${ms}ms): ${text}`);
   } catch (e) {
+    inp.value = text;
     showToast('Command error: ' + e.message);
   }
 }
 
 async function quickBotCmd(botId, cmdText) {
+  const t0 = performance.now();
   try {
     await api(`/api/bots/${encodeURIComponent(botId)}/chat`, { method: 'POST', body: JSON.stringify({ text: cmdText }) });
-    showToast(`Sent: ${cmdText}`);
+    const ms = Math.max(1, Math.round(performance.now() - t0));
+    showToast(`Sent (${ms}ms): ${cmdText}`);
   } catch (e) {
     showToast('Command error: ' + e.message);
   }
@@ -2127,7 +2750,21 @@ async function sendPublicScreenChat() {
   await sendBotChat(_publicVisualBotId, 'pubScreenCmd');
 }
 
-function renderPairs(pairs) {
+function _pairsSignature(pairs) {
+  return JSON.stringify((pairs || []).map(p => ({
+    id: p.id, n: p.name, a: p.active, br: p.bots_running, bar: p.bots_all_running, bo: p.bots_online,
+    gs: p.group_state, d: p.detail, hc: p.has_checkpoint, tp: p.trusted_players,
+    wd: p.watchdog, pr: p.progress, proc: p.procurement,
+    l: p.leader ? [p.leader.id, p.leader.username, p.leader.running, p.leader.mc_running, p.leader.mc_fps, p.leader.has_refresh_token, p.leader.session_status?.state] : null,
+    w: p.worker ? [p.worker.id, p.worker.username, p.worker.running, p.worker.mc_running, p.worker.mc_fps, p.worker.has_refresh_token, p.worker.session_status?.state] : null,
+  })));
+}
+
+function renderPairs(pairs, forceRender = false) {
+  const sig = _pairsSignature(pairs);
+  if (!forceRender && sig === _lastPairsSig) return; // Zero DOM thrashing while idle/typing!
+  _lastPairsSig = sig;
+
   const el = document.getElementById('pairsContainer');
   const savedCmds = {};
   el.querySelectorAll('input[id^="cmd_"]').forEach(inp => { if (inp.value) savedCmds[inp.id] = inp.value; });
@@ -2138,17 +2775,10 @@ function renderPairs(pairs) {
 
   if (!pairs.length) {
     el.innerHTML = `<div class="empty-state" style="grid-column:1/-1">
-      <div style="margin-bottom:12px">
-        <svg class="mc-ico" width="42" height="42" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-          <rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="#9A6533" stroke="#E0B074" stroke-width="1"/>
-          <rect x="2.5" y="2.5" width="11" height="3.5" fill="#C98A4B"/>
-          <rect x="3.5" y="8" width="3.5" height="4.5" fill="#6E4623"/>
-          <rect x="9" y="8" width="3.5" height="4.5" fill="#6E4623"/>
-        </svg>
-      </div>
-      <h3 style="margin:0 0 8px;color:var(--text);font-size:18px">No Farm Groups Yet</h3>
-      <p style="margin:0 0 18px;max-width:460px;margin-left:auto;margin-right:auto">Create a Farm Group with 1 Leader + 1 Worker using a 90-day Microsoft Refresh Token, 1-Click Sign-In, or 24h SSID.</p>
-      <button class="primary" onclick="openCreatePairModal()">+ Add Farm Pair</button>
+      <div style="margin-bottom:14px">${mcIconHtml('crafting', 44)}</div>
+      <h3 class="px-font" style="margin:0 0 10px;color:#fff;font-size:16px">NO FARM GROUPS YET</h3>
+      <p style="margin:0 auto 20px;max-width:460px;line-height:1.55">Create a Farm Group with 1 Leader + 1 Worker using a 90-day Microsoft Refresh Token, 1-Click Microsoft Sign-In, or 24h SSID.</p>
+      <button class="start-btn" onclick="openCreatePairModal()">+ Add Farm Pair</button>
     </div>`;
     return;
   }
@@ -2179,14 +2809,7 @@ function renderPairs(pairs) {
     const botsRunning = Boolean(p.bots_running);
     const botsOnline = Boolean(p.bots_online);
     const trustedList = Array.isArray(p.trusted_players) ? p.trusted_players : [];
-    const trustedHtml = `<div class="pair-meta" style="margin-top:4px">
-      <svg class="mc-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" style="margin-right:3px" aria-hidden="true">
-        <circle cx="8" cy="8" r="6" fill="#0F766E" stroke="#5EEAD4" stroke-width="1.2"/>
-        <circle cx="9.5" cy="6.2" r="1.8" fill="#CCFBF1"/>
-      </svg>
-      Trusted TP: <strong>${esc([p.leader?.username, p.worker?.username, ...trustedList].filter(Boolean).join(', ') || 'Pair only')}</strong> ·
-      <a href="#" onclick="event.preventDefault();editTrustedPrompt('${esc(p.id)}')">Edit Trusted TP</a>
-    </div>`;
+    const trustedHtml = `<div class="pair-meta" style="margin-top:4px">${mcIconHtml('pearl', 14)} Trusted TP: <strong>${esc([p.leader?.username, p.worker?.username, ...trustedList].filter(Boolean).join(', ') || 'Pair only')}</strong> · <a href="#" onclick="event.preventDefault();editTrustedPrompt('${esc(p.id)}')">Edit</a></div>`;
 
     const s1Cls = botsOnline || botsAllRunning ? 'done' : 'cur';
     const s2Cls = (p.group_state === 'BASIC_SETTINGS' || p.group_state === 'BASICS_CLEAR_SHOP') ? 'cur' : (p.active ? 'done' : '');
@@ -2197,7 +2820,7 @@ function renderPairs(pairs) {
       : `<button class="ghost sm" onclick="disconnectPair('${esc(p.id)}')">Disconnect</button>`;
     const basicsBtn = `<button class="ghost sm" title="Runs /settings (Mob OFF, Phantom OFF, NV ON, TP Confirm OFF) + clears old /shop items via Edit Stick" onclick="doBasicsPair('${esc(p.id)}')">2. Do Basics</button>`;
     const resumeBtn = (!p.active && (p.has_checkpoint || (prog.built > 0)))
-      ? `<button class="primary sm" title="Resume right where bots left off without rebuilding stash chests" onclick="resumePair('${esc(p.id)}')">Resume</button>`
+      ? `<button class="primary sm" title="Resume right where bots left off" onclick="resumePair('${esc(p.id)}')">Resume</button>`
       : '';
     const actionBtn = p.active
       ? `<button class="stop-btn" onclick="stopPair('${esc(p.id)}')">Stop Farm</button>`
@@ -2209,14 +2832,7 @@ function renderPairs(pairs) {
       <div class="pair-card ${wd.alert ? 'alert' : ''}">
         <div class="pair-top">
           <div>
-            <div class="pair-title">
-              <svg class="mc-ico" width="17" height="17" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <rect x="2" y="4" width="12" height="10" rx="1.5" fill="#B47A3C" stroke="#EAB676" stroke-width="1"/>
-                <rect x="2" y="7" width="12" height="1.5" fill="#5C3A1E"/>
-                <rect x="7" y="6.5" width="2" height="3" rx="0.5" fill="#E2E8F0"/>
-              </svg>
-              ${esc(p.name)}
-            </div>
+            <div class="pair-title">${mcIconHtml('chest', 20)} ${esc(p.name)}</div>
             ${trustedHtml}
           </div>
           <span class="badge ${esc(wd.severity || 'neutral')}">${esc(wd.label || 'IDLE')}</span>
@@ -2224,9 +2840,9 @@ function renderPairs(pairs) {
 
         <div class="step-ribbon">
           <span class="step-chip ${s1Cls}">1. Launch</span>
-          <span class="step-arrow">→</span>
+          <span class="step-arrow">&gt;</span>
           <span class="step-chip ${s2Cls}">2. Do Basics (/settings + /shop clear)</span>
-          <span class="step-arrow">→</span>
+          <span class="step-arrow">&gt;</span>
           <span class="step-chip ${s3Cls}">3. Start Farm</span>
         </div>
 
@@ -2234,7 +2850,7 @@ function renderPairs(pairs) {
 
         <div class="prog-wrap">
           <div class="prog-head">
-            <span>Layer ${prog.layer} / 30</span>
+            <span class="prog-lvl">LAYER ${prog.layer} / 30</span>
             <span>${prog.built.toLocaleString()} / ${prog.total.toLocaleString()} (${prog.pct.toFixed(1)}%)</span>
           </div>
           <div class="prog-track"><div class="prog-bar" style="width:${Math.min(100, prog.pct)}%"></div></div>
@@ -2277,23 +2893,19 @@ function renderPairs(pairs) {
 }
 
 async function doBasicsPair(id) {
+  showToast('Sending Do Basics (/settings + /shop Edit Stick clear)...');
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/basics`, { method: 'POST', body: '{}' });
-    showToast('Running Basics (/settings + clearing old /shop items via Edit Stick)...');
-    await refreshAll();
-  } catch (e) {
-    showToast('Do Basics error: ' + e.message);
-  }
+    await refreshAll(true);
+  } catch (e) { showToast('Do Basics error: ' + e.message); }
 }
 
 async function resumePair(id) {
+  showToast('Resuming Farm Group from checkpoint...');
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/resume`, { method: 'POST', body: '{}' });
-    showToast('Resuming Farm Group from saved checkpoint...');
-    await refreshAll();
-  } catch (e) {
-    showToast('Resume error: ' + e.message);
-  }
+    await refreshAll(true);
+  } catch (e) { showToast('Resume error: ' + e.message); }
 }
 
 async function editTrustedPrompt(id) {
@@ -2306,21 +2918,17 @@ async function editTrustedPrompt(id) {
       method: 'PUT',
       body: JSON.stringify({ trusted_players: val.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean) }),
     });
-    showToast('Trusted TP list saved and synced to both bots.');
-    await refreshAll();
-  } catch (e) {
-    showToast('Trusted TP error: ' + e.message);
-  }
+    showToast('Trusted TP list synced to both bots.');
+    await refreshAll(true);
+  } catch (e) { showToast('Trusted TP error: ' + e.message); }
 }
 
 async function launchPair(id) {
+  showToast('Launching Leader & Worker headless...');
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/launch`, { method: 'POST', body: '{}' });
-    showToast('Bots launching IDLE — run 2. Do Basics, TP into mined area, then click 3. Start Farm.');
-    await refreshAll();
-  } catch (e) {
-    showToast('Launch error: ' + e.message);
-  }
+    await refreshAll(true);
+  } catch (e) { showToast('Launch error: ' + e.message); }
 }
 
 async function disconnectPair(id) {
@@ -2328,35 +2936,29 @@ async function disconnectPair(id) {
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/stop`, { method: 'POST', body: JSON.stringify({ stop_processes: true }) });
     showToast('Both bots disconnected cleanly.');
-    await refreshAll();
-  } catch (e) {
-    showToast('Disconnect error: ' + e.message);
-  }
+    await refreshAll(true);
+  } catch (e) { showToast('Disconnect error: ' + e.message); }
 }
 
 async function startPair(id) {
   const pair = pairsCache.find(x => x.id === id);
   if (pair && !pair.bots_running && !pair.bots_online) {
-    showToast('Launch Bots first (Step 1), TP them into your mined area, then click 3. Start Farm!');
+    showToast('Launch Bots first (Step 1), run Do Basics, TP to area, then click 3. Start Farm!');
     return;
   }
+  showToast('Starting Farm Group...');
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/start`, { method: 'POST', body: '{}' });
-    showToast('Farm started — checking existing chests / /home 1, auditing stock, ordering & shopping...');
-    await refreshAll();
-  } catch (e) {
-    showToast('Error: ' + e.message);
-  }
+    await refreshAll(true);
+  } catch (e) { showToast('Error: ' + e.message); }
 }
 
 async function stopPair(id) {
+  showToast('Stopping Leader & Worker...');
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}/stop`, { method: 'POST', body: '{}' });
-    showToast('Stop signal sent to Leader & Worker.');
-    await refreshAll();
-  } catch (e) {
-    showToast('Error: ' + e.message);
-  }
+    await refreshAll(true);
+  } catch (e) { showToast('Error: ' + e.message); }
 }
 
 async function deletePair(id) {
@@ -2364,14 +2966,11 @@ async function deletePair(id) {
   try {
     await api(`/api/pairs/${encodeURIComponent(id)}?delete_bots=true`, { method: 'DELETE' });
     showToast('Farm Group removed.');
-    await refreshAll();
-  } catch (e) {
-    showToast('Error: ' + e.message);
-  }
+    await refreshAll(true);
+  } catch (e) { showToast('Error: ' + e.message); }
 }
 
 /* ==================== AUTH MODE UI (90-DAY REFRESH TOKEN / 1-CLICK MS SIGN-IN / 24H SSID) ==================== */
-
 function syncAuthModeUi(slot) {
   const mode = document.getElementById(`cp${slot}Mode`).value;
   document.getElementById(`cp${slot}RtRow`).classList.toggle('hidden', mode !== 'refresh_token');
@@ -2406,7 +3005,7 @@ function openBotAuthModal(botId, username) {
   document.getElementById('baTok').value = '';
   document.getElementById('baMsg').textContent = '';
   document.getElementById('baErr').textContent = '';
-  document.getElementById('baTitle').textContent = `Update Auth Token — ${username}`;
+  document.getElementById('baTitle').innerHTML = `${mcIconHtml('clock', 18)} Update Token — ${esc(username)}`;
   document.getElementById('baMode').value = 'refresh_token';
   document.getElementById('baDevBox').classList.add('hidden');
   syncBotAuthModalUi();
@@ -2436,11 +3035,9 @@ async function saveBotAuthToken() {
   try {
     await api(`/api/bots/${encodeURIComponent(bid)}`, { method: 'PUT', body: JSON.stringify(payload) });
     closeModal('botAuthModal');
-    showToast('Token saved and verified!');
-    await refreshAll();
-  } catch (e) {
-    errEl.textContent = e.message;
-  }
+    showToast('Token saved & verified!');
+    await refreshAll(true);
+  } catch (e) { errEl.textContent = e.message; }
 }
 
 async function verifyRefreshToken(rtId, userId, handleId, msgId) {
@@ -2453,13 +3050,11 @@ async function verifyRefreshToken(rtId, userId, handleId, msgId) {
     if (res.ok) {
       if (userId) document.getElementById(userId).value = res.username;
       if (handleId && res.ms_auth_handle) document.getElementById(handleId).value = res.ms_auth_handle;
-      msg.innerHTML = `<span style="color:var(--emerald-hi)">Valid 90-day Refresh Token: <strong>${esc(res.username)}</strong> (24h SSID minted &amp; auto-refresh armed)</span>`;
+      msg.innerHTML = `<span style="color:var(--emerald-hi)">Valid 90-day Refresh Token: <strong>${esc(res.username)}</strong> (auto-refresh armed)</span>`;
     } else {
       msg.innerHTML = `<span style="color:var(--red)">${esc(res.error || 'Refresh token rejected')}</span>`;
     }
-  } catch (e) {
-    msg.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
-  }
+  } catch (e) { msg.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
 }
 
 async function startMsDeviceLogin(target) {
@@ -2483,12 +3078,10 @@ async function startMsDeviceLogin(target) {
     box.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <div>
-          <div class="pair-meta" style="margin:0">Enter this code at <strong>${esc(uri)}</strong>:</div>
+          <div class="pair-meta" style="margin:0">Enter code at <strong>${esc(uri)}</strong>:</div>
           <div class="device-code-val">${esc(ucode)}</div>
         </div>
-        <div class="inline-row">
-          <button class="primary sm" type="button" onclick="navigator.clipboard?.writeText('${esc(ucode)}');window.open('${esc(uri)}','_blank','noopener');showToast('Code ${esc(ucode)} copied!')">Copy Code &amp; Open Microsoft</button>
-        </div>
+        <button class="primary sm" type="button" onclick="navigator.clipboard?.writeText('${esc(ucode)}');window.open('${esc(uri)}','_blank','noopener');showToast('Code ${esc(ucode)} copied!')">Copy &amp; Open Microsoft</button>
       </div>
       <div class="pair-meta" id="${boxId}_st">Waiting for Microsoft approval...</div>
     `;
@@ -2510,9 +3103,7 @@ async function startMsDeviceLogin(target) {
         if (stEl) stEl.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
       }
     }, intervalMs);
-  } catch (e) {
-    box.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
-  }
+  } catch (e) { box.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
 }
 
 async function verifySsid(tokId, userId, msgId) {
@@ -2526,9 +3117,7 @@ async function verifySsid(tokId, userId, msgId) {
     } else {
       msg.innerHTML = `<span style="color:var(--red)">${esc(res.error || 'Invalid token')}</span>`;
     }
-  } catch (e) {
-    msg.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
-  }
+  } catch (e) { msg.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
 }
 
 async function testProxyInput(proxyId, srvId, msgId) {
@@ -2542,14 +3131,10 @@ async function testProxyInput(proxyId, srvId, msgId) {
         server_host: document.getElementById(srvId).value || 'donutsmp.net',
       }),
     });
-    if (res.ok) {
-      msg.innerHTML = `<span style="color:var(--emerald-hi)">Ping OK: ${res.ping_ms} ms</span>`;
-    } else {
-      msg.innerHTML = `<span style="color:var(--red)">Ping failed: ${esc(res.error || 'Unreachable')}</span>`;
-    }
-  } catch (e) {
-    msg.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`;
-  }
+    msg.innerHTML = res.ok
+      ? `<span style="color:var(--emerald-hi)">Ping OK: ${res.ping_ms} ms</span>`
+      : `<span style="color:var(--red)">Ping failed: ${esc(res.error || 'Unreachable')}</span>`;
+  } catch (e) { msg.innerHTML = `<span style="color:var(--red)">${esc(e.message)}</span>`; }
 }
 
 function _buildBotCreateSpec(slot) {
@@ -2561,15 +3146,10 @@ function _buildBotCreateSpec(slot) {
     start_now: true,
   };
   const handle = document.getElementById(`cp${slot}MsHandle`).value.trim();
-  if (handle) {
-    spec.ms_auth_handle = handle;
-  } else if (mode === 'refresh_token') {
-    spec.refresh_token = document.getElementById(`cp${slot}Rt`).value.trim();
-  } else if (mode === 'msa') {
-    spec.access_token = document.getElementById(`cp${slot}Tok`).value.trim();
-  } else if (mode === 'ms_device') {
-    throw new Error(`${slot}: Complete 1-Click Microsoft Sign-In first.`);
-  }
+  if (handle) spec.ms_auth_handle = handle;
+  else if (mode === 'refresh_token') spec.refresh_token = document.getElementById(`cp${slot}Rt`).value.trim();
+  else if (mode === 'msa') spec.access_token = document.getElementById(`cp${slot}Tok`).value.trim();
+  else if (mode === 'ms_device') throw new Error(`${slot}: Complete 1-Click Microsoft Sign-In first.`);
   return spec;
 }
 
@@ -2586,11 +3166,9 @@ async function submitCreatePair() {
     };
     await api('/api/pairs', { method: 'POST', body: JSON.stringify(payload) });
     closeModal('createPairModal');
-    showToast('Farm Group created & bots launching headless!');
-    await refreshAll();
-  } catch (e) {
-    document.getElementById('cpErr').textContent = e.message;
-  }
+    showToast('Farm Group created & launching headless!');
+    await refreshAll(true);
+  } catch (e) { document.getElementById('cpErr').textContent = e.message; }
 }
 
 function openSettingsModal(pairId) {
@@ -2646,10 +3224,8 @@ async function savePairSettings() {
     });
     closeModal('settingsModal');
     showToast('Settings pushed to bots via IPC.');
-    await refreshAll();
-  } catch (e) {
-    document.getElementById('setErr').textContent = e.message;
-  }
+    await refreshAll(true);
+  } catch (e) { document.getElementById('setErr').textContent = e.message; }
 }
 
 async function loadDiscordAlertsConfig() {
@@ -2663,10 +3239,7 @@ async function loadDiscordAlertsConfig() {
     if (u) u.value = c.webhook_url || '';
     if (m) m.value = c.stall_minutes || 10;
     if (e) e.checked = c.enabled !== false;
-    if (b) {
-      b.textContent = c.enabled !== false ? 'ACTIVE' : 'OFF';
-      b.className = 'badge ' + (c.enabled !== false ? 'ok' : 'neutral');
-    }
+    if (b) { b.textContent = c.enabled !== false ? 'ACTIVE' : 'OFF'; b.className = 'badge ' + (c.enabled !== false ? 'ok' : 'neutral'); }
   } catch (_) {}
 }
 
@@ -2683,9 +3256,7 @@ async function saveDiscordAlerts() {
     });
     if (msg) msg.textContent = 'Saved Discord webhook settings.';
     loadDiscordAlertsConfig();
-  } catch (e) {
-    if (msg) msg.textContent = 'Error: ' + e.message;
-  }
+  } catch (e) { if (msg) msg.textContent = 'Error: ' + e.message; }
 }
 
 async function testDiscordAlert() {
@@ -2694,22 +3265,15 @@ async function testDiscordAlert() {
   try {
     const res = await api('/api/admin/alerts/test', { method: 'POST', body: '{}' });
     if (msg) msg.textContent = res.ok ? `Test alert sent (${res.message})` : `Failed: ${res.message || res.error}`;
-  } catch (e) {
-    if (msg) msg.textContent = 'Error: ' + e.message;
-  }
+  } catch (e) { if (msg) msg.textContent = 'Error: ' + e.message; }
 }
 
 // ==================== ADMIN CONSOLE ====================
-
 async function loadAdminData() {
   if (currentRole !== 'admin') return;
   try {
     loadDiscordAlertsConfig();
-    const [acc, files, bdata] = await Promise.all([
-      api('/api/admin/access'),
-      api('/api/files'),
-      api('/api/bots'),
-    ]);
+    const [acc, files, bdata] = await Promise.all([api('/api/admin/access'), api('/api/files'), api('/api/bots')]);
     const c = acc.config || {};
     document.getElementById('admClientEnabled').checked = !!c.client_enabled;
     document.getElementById('admMaxInst').value = c.client_max_instances ?? 6;
@@ -2723,9 +3287,7 @@ async function loadAdminData() {
     const prev = sel.value;
     sel.innerHTML = botsCache.map(b => `<option value="${esc(b.id)}">${esc(b.username)} (${esc(b.id)})</option>`).join('');
     if (prev) sel.value = prev;
-  } catch (e) {
-    showToast('Admin load error: ' + e.message);
-  }
+  } catch (e) { showToast('Admin load error: ' + e.message); }
 }
 
 function renderVaultFiles(files) {
@@ -2733,10 +3295,7 @@ function renderVaultFiles(files) {
   for (const kind of ['mods', 'schematics']) {
     for (const f of (files[kind] || [])) {
       const kb = (f.size_bytes / 1024).toFixed(1);
-      rows.push(`<div class="check-row">
-        <span><strong>[${kind}]</strong> ${esc(f.name)} <span style="color:var(--muted)">(${kb} KB)</span></span>
-        <button class="ghost sm" onclick="deleteVaultFile('${kind}','${esc(f.name)}')">Delete</button>
-      </div>`);
+      rows.push(`<div class="check-row"><span><strong>[${kind}]</strong> ${esc(f.name)} <span style="color:var(--muted)">(${kb} KB)</span></span><button class="ghost xs" onclick="deleteVaultFile('${kind}','${esc(f.name)}')">Delete</button></div>`);
     }
   }
   document.getElementById('admFilesList').innerHTML = rows.join('') || '<div class="pair-meta">No files uploaded yet.</div>';
@@ -2748,15 +3307,11 @@ function renderAdminBots(bots) {
   const sel = document.getElementById('admVisualBot');
   if (sel) {
     const prev = sel.value;
-    sel.innerHTML = bots.map(b =>
-      `<option value="${esc(b.id)}">${esc(b.username)} (${esc(b.role || 'bot')}${b.running ? ' · ONLINE' : ' · stopped'})</option>`
-    ).join('') || '<option value="">(no bots yet)</option>';
+    sel.innerHTML = bots.map(b => `<option value="${esc(b.id)}">${esc(b.username)} (${esc(b.role || 'bot')}${b.running ? ' · ONLINE' : ' · stopped'})</option>`).join('') || '<option value="">(no bots yet)</option>';
     if (prev && bots.some(b => b.id === prev)) sel.value = prev;
   }
   const tb = document.getElementById('admBotsTbody');
-  if (tb && !_telemetryLoaded) {
-    tb.innerHTML = '<tr><td colspan="9" style="color:var(--muted)">Loading live telemetry...</td></tr>';
-  }
+  if (tb && !_telemetryLoaded) tb.innerHTML = '<tr><td colspan="9" style="color:var(--muted)">Loading live telemetry...</td></tr>';
 }
 
 let _telemetryLoaded = false;
@@ -2779,8 +3334,8 @@ function renderTelemetry(t) {
   setTxt('telThr', `${cpu.throttled_pct ?? 0}%`);
   setTxt('telThrSub', `${cpu.nr_throttled ?? 0} throttle events`);
   const n = t.counts || {};
-  setTxt('telCounts', `${n.running ?? 0} running / ${n.total ?? 0}`);
-  setTxt('telCountsSub', `${n.suspended ?? 0} suspended · ${n.lagging ?? 0} lagging · ${n.at_risk ?? 0} at risk · ${n.orphans ?? 0} old procs`);
+  setTxt('telCounts', `${n.running ?? 0} / ${n.total ?? 0}`);
+  setTxt('telCountsSub', `${n.suspended ?? 0} susp · ${n.lagging ?? 0} lag · ${n.at_risk ?? 0} risk · ${n.orphans ?? 0} old`);
   setTxt('telSource', `CPU: ${cpu.source} · RAM: ${ram.source}`);
   const cb = document.getElementById('telCpuBar'); if (cb) cb.outerHTML = meterHtml(cpu.pct, 72, 88).replace('class="meter', 'id="telCpuBar" class="meter');
   const rb = document.getElementById('telRamBar'); if (rb) rb.outerHTML = meterHtml(ram.pct, 78, 90).replace('class="meter', 'id="telRamBar" class="meter');
@@ -2788,7 +3343,7 @@ function renderTelemetry(t) {
 
   const rows = (t.instances || []).map(b => {
     let state = 'Stopped', stCls = 'neutral';
-    if (b.suspended) { state = 'Suspended'; stCls = 'neutral'; }
+    if (b.suspended) { state = 'Suspended'; }
     else if (b.mc_running) { state = 'Online'; stCls = 'ok'; }
     else if (b.running) { state = 'Booting'; stCls = 'warn'; }
     const riskLbl = { healthy: 'HEALTHY', lagging: 'LAGGING', at_risk: 'AT RISK', suspended: 'SUSPENDED', offline: 'OFFLINE' }[b.risk] || b.risk;
@@ -2805,7 +3360,7 @@ function renderTelemetry(t) {
       b.suspended
         ? `<button class="primary xs" onclick="botAction('${esc(b.id)}','resume')">Resume</button>`
         : `<button class="ghost xs" onclick="botAction('${esc(b.id)}','suspend')">Suspend</button>`,
-      `<button class="stop-btn xs" onclick="botAction('${esc(b.id)}','kill')">Force Kill</button>`,
+      `<button class="stop-btn xs" onclick="botAction('${esc(b.id)}','kill')">Kill</button>`,
       `<button class="stop-btn xs" onclick="deleteBotAdmin('${esc(b.id)}','${esc(b.username)}')">Delete</button>`,
       live ? `<button class="ghost xs" onclick="openAdminViewer('${esc(b.id)}','${esc(b.username)}')">Watch</button>` : '',
       `<button class="ghost xs" onclick="toggleBotRenderMode('${esc(b.id)}','${nextMode}')">→ ${nextMode}</button>`,
@@ -2837,54 +3392,50 @@ function renderTelemetry(t) {
   document.getElementById('admOrphansTbody').innerHTML = orph.length ? orph.map(o => `<tr class="row-lag">
     <td>${o.pid}</td><td>${esc(o.kind)}</td><td>${esc(o.guessed_bot || '—')}</td>
     <td>${o.cpu_pct}%</td><td>${Math.round(o.rss_mb)} MB</td><td>${Math.round((o.uptime_s || 0) / 60)} min</td>
-    <td style="font-family:var(--mono);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(o.cmd)}">${esc(o.cmd)}</td>
+    <td style="font-family:var(--font-mono);font-size:11px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(o.cmd)}">${esc(o.cmd)}</td>
     <td><button class="stop-btn xs" onclick="killOrphan(${o.pid})">Kill</button></td></tr>`).join('')
     : '<tr><td colspan="8" style="color:var(--muted)">None — every running process is a tracked instance.</td></tr>';
 }
 
-async function loadTelemetry() {
+async function loadTelemetry(force = false) {
   if (currentRole !== 'admin') return;
-  try { renderTelemetry(await api('/api/admin/telemetry')); } catch (e) {}
+  try { renderTelemetry(await api('/api/admin/telemetry' + (force ? '?force=1' : ''))); } catch (_) {}
 }
 
 async function botAction(id, act) {
   if (act === 'kill' && !confirm(`Force-kill ALL processes of ${id}?`)) return;
-  if (act === 'suspend' && !confirm(`Suspend ${id}? It stops and cannot start until resumed.`)) return;
-  try {
-    await api(`/api/admin/bots/${encodeURIComponent(id)}/${act}`, { method: 'POST', body: '{}' });
-    showToast(`${act} → ${id}: done`);
-  } catch (e) { showToast(`${act} failed: ${e.message}`); }
-  loadTelemetry();
+  if (act === 'suspend' && !confirm(`Suspend ${id}?`)) return;
+  try { await api(`/api/admin/bots/${encodeURIComponent(id)}/${act}`, { method: 'POST', body: '{}' }); showToast(`${act} → ${id}: done`); }
+  catch (e) { showToast(`${act} failed: ${e.message}`); }
+  loadTelemetry(true);
 }
 
 async function deleteBotAdmin(id, name) {
   if (!confirm(`Permanently DELETE ${name} (${id}), kill its processes and wipe its files?`)) return;
-  try {
-    await api(`/api/admin/bots/${encodeURIComponent(id)}?purge_files=true`, { method: 'DELETE' });
-    showToast(`Deleted ${name}.`);
-  } catch (e) { showToast('Delete failed: ' + e.message); }
-  loadTelemetry(); refreshAll();
+  try { await api(`/api/admin/bots/${encodeURIComponent(id)}?purge_files=true`, { method: 'DELETE' }); showToast(`Deleted ${name}.`); }
+  catch (e) { showToast('Delete failed: ' + e.message); }
+  loadTelemetry(true); refreshAll(true);
 }
 
 async function stopAllBots() {
   if (!confirm('Stop ALL instances on this Render server?')) return;
   await api('/api/admin/bots/stop-all', { method: 'POST', body: '{}' });
   showToast('All instances stopped.');
-  loadTelemetry();
+  loadTelemetry(true);
 }
 
 async function killOrphan(pid) {
   if (!confirm(`Kill process ${pid}?`)) return;
   try { await api(`/api/admin/orphans/${pid}/kill`, { method: 'POST', body: '{}' }); showToast(`Killed ${pid}`); }
   catch (e) { showToast('Kill failed: ' + e.message); }
-  loadTelemetry();
+  loadTelemetry(true);
 }
 
 async function killAllOrphans() {
-  if (!confirm('Kill ALL old/untracked Minecraft, Xvfb, ffmpeg and tunnel processes?')) return;
+  if (!confirm('Kill ALL old/untracked processes?')) return;
   const r = await api('/api/admin/orphans/kill-all', { method: 'POST', body: '{}' });
   showToast(`Killed ${r.count || 0} old process(es).`);
-  loadTelemetry();
+  loadTelemetry(true);
 }
 
 function fmtSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : (n / 1024).toFixed(1) + ' KB'; }
@@ -2896,11 +3447,11 @@ async function loadSchematics() {
     const rows = (d.schematics || []).map(s => `<tr>
       <td><strong>${esc(s.name)}</strong>${s.name === d.default_schematic ? ' <span class="badge ok">DEFAULT</span>' : ''}</td>
       <td>${fmtSize(s.size_bytes)}</td>
-      <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${esc(s.sha256_short || '')}</td>
-      <td class="inline-row"><button class="primary sm" onclick="assignSchematic('${esc(s.name)}')">Use for ALL farm groups</button>
+      <td style="font-family:var(--font-mono);font-size:11px;color:var(--muted)">${esc(s.sha256_short || '')}</td>
+      <td class="inline-row"><button class="primary sm" onclick="assignSchematic('${esc(s.name)}')">Use for ALL</button>
       <button class="stop-btn sm" onclick="deleteSchematic('${esc(s.name)}')">Delete</button></td></tr>`);
-    document.getElementById('admSchemTbody').innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--muted)">No schematics yet — upload a .litematic above.</td></tr>';
-  } catch (e) { showToast('Schematics load error: ' + e.message); }
+    document.getElementById('admSchemTbody').innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--muted)">No schematics yet.</td></tr>';
+  } catch (e) { showToast('Schematics error: ' + e.message); }
 }
 
 async function uploadSchematic() {
@@ -2913,10 +3464,9 @@ async function uploadSchematic() {
     const res = await fetch(`/api/admin/schematics/upload?name=${encodeURIComponent(file.name)}`, {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: file,
     });
-    let data;
-    try { data = await res.json(); } catch (_) { data = { ok: false, error: `HTTP ${res.status} (session expired? sign in again)` }; }
-    if (data.ok) { msg.textContent = `Uploaded ${data.name} (${fmtSize(data.size_bytes)}) and synced to all bots.`; inp.value = ''; loadSchematics(); }
-    else { msg.textContent = 'Upload failed: ' + (data.error || res.status); }
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (data.ok) { msg.textContent = `Uploaded ${data.name} (${fmtSize(data.size_bytes)})`; inp.value = ''; loadSchematics(); }
+    else msg.textContent = 'Upload failed: ' + (data.error || res.status);
   } catch (e) { msg.textContent = 'Upload failed: ' + e.message; }
 }
 
@@ -2936,18 +3486,16 @@ function startLiveVisualSelected() {
   const sel = document.getElementById('admVisualBot');
   const bid = sel ? sel.value : '';
   if (!bid) { showToast('Select a bot first.'); return; }
-  const label = sel.options[sel.selectedIndex]?.text || bid;
-  openAdminViewer(bid, label);
+  openAdminViewer(bid, sel.options[sel.selectedIndex]?.text || bid);
 }
 
 function openAdminViewer(botId, name) {
-  if (_activeVisualBotId && _activeVisualBotId !== botId) {
-    closeAdminViewer();
-  }
+  if (_activeVisualBotId && _activeVisualBotId !== botId) closeAdminViewer();
   _activeVisualBotId = botId;
+  MC3D.paused = true;
   const sel = document.getElementById('admVisualBot');
   if (sel) sel.value = botId;
-  document.getElementById('admVisualTitle').textContent = `Live Visual Screen — ${name} (8 FPS cap · Auto-Off when hidden/closed)`;
+  document.getElementById('admVisualTitle').textContent = `Live Visual Screen — ${name} (12 FPS cap · Auto-Off when hidden/closed)`;
   document.getElementById('admVisualImg').src = `/api/stream/${encodeURIComponent(botId)}?t=${Date.now()}`;
   document.getElementById('admVisualBox').classList.remove('hidden');
   renderScreenFpsHud('admVisualFpsHud', null, 0, true);
@@ -2955,15 +3503,16 @@ function openAdminViewer(botId, name) {
   if (_admFpsTimer) clearInterval(_admFpsTimer);
   _admFpsTimer = setInterval(() => {
     if (_activeVisualBotId) pollStreamStats(_activeVisualBotId, 'admVisualFpsHud', true);
-  }, 1000);
+  }, 1500);
   const badge = document.getElementById('admVisualBadge');
-  badge.textContent = 'LIVE · 8 FPS (AUTO-OFF WHEN HIDDEN)';
+  badge.textContent = 'LIVE · 12 FPS';
   badge.className = 'badge ok';
 }
 
 function closeAdminViewer() {
   const prevId = _activeVisualBotId;
   _activeVisualBotId = null;
+  if (!_publicVisualBotId) MC3D.paused = false;
   if (_admFpsTimer) { clearInterval(_admFpsTimer); _admFpsTimer = null; }
   const img = document.getElementById('admVisualImg');
   if (img) img.src = '';
@@ -2972,10 +3521,7 @@ function closeAdminViewer() {
   const box = document.getElementById('admVisualBox');
   if (box) box.classList.add('hidden');
   const badge = document.getElementById('admVisualBadge');
-  if (badge) {
-    badge.textContent = 'OFF · 0% RENDER CPU';
-    badge.className = 'badge neutral';
-  }
+  if (badge) { badge.textContent = 'OFF · 0% RENDER CPU'; badge.className = 'badge neutral'; }
   if (prevId) {
     const url = `/api/admin/stream/${encodeURIComponent(prevId)}/stop`;
     if (navigator.sendBeacon) navigator.sendBeacon(url, '{}');
@@ -2999,31 +3545,23 @@ async function loadGlobalMods() {
     const mods = data.mods || [];
     const tbody = document.getElementById('admGlobalModsTbody');
     if (!mods.length) {
-      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No global mods installed yet. Upload a .jar above.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">No global mods installed yet.</td></tr>';
       return;
     }
     tbody.innerHTML = mods.map(m => {
       const mb = m.size_bytes >= 1048576 ? (m.size_bytes / 1048576).toFixed(2) + ' MB' : (m.size_bytes / 1024).toFixed(1) + ' KB';
-      const stBadge = m.enabled
-        ? '<span class="badge ok">ACTIVE GLOBALLY</span>'
-        : '<span class="badge neutral">DISABLED</span>';
+      const stBadge = m.enabled ? '<span class="badge ok">ACTIVE</span>' : '<span class="badge neutral">DISABLED</span>';
       const toggleBtn = m.enabled
-        ? `<button class="ghost sm" ${m.protected ? 'title="Core Fabric API"' : ''} onclick="toggleGlobalMod('${esc(m.name)}', false, ${m.protected ? 'true' : 'false'})">Disable</button>`
-        : `<button class="primary sm" onclick="toggleGlobalMod('${esc(m.name)}', true, false)">Enable</button>`;
+        ? `<button class="ghost xs" onclick="toggleGlobalMod('${esc(m.name)}', false, ${m.protected ? 'true' : 'false'})">Disable</button>`
+        : `<button class="primary xs" onclick="toggleGlobalMod('${esc(m.name)}', true, false)">Enable</button>`;
       return `<tr>
         <td><strong>${esc(m.name)}</strong>${m.protected ? ' <span class="badge warn">CORE</span>' : ''}</td>
-        <td>${stBadge}</td>
-        <td>${mb}</td>
-        <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${esc(m.sha256_short || '—')}</td>
-        <td class="inline-row">
-          ${toggleBtn}
-          <button class="stop-btn sm" onclick="deleteGlobalMod('${esc(m.name)}')">Delete</button>
-        </td>
+        <td>${stBadge}</td><td>${mb}</td>
+        <td style="font-family:var(--font-mono);font-size:11px;color:var(--muted)">${esc(m.sha256_short || '—')}</td>
+        <td class="inline-row">${toggleBtn} <button class="stop-btn xs" onclick="deleteGlobalMod('${esc(m.name)}')">Delete</button></td>
       </tr>`;
     }).join('');
-  } catch (e) {
-    showToast('Global mods load error: ' + e.message);
-  }
+  } catch (e) { showToast('Global mods error: ' + e.message); }
 }
 
 async function uploadGlobalMod() {
@@ -3031,40 +3569,31 @@ async function uploadGlobalMod() {
   const msg = document.getElementById('admGlobalModMsg');
   if (!inp.files?.length) { msg.textContent = 'Pick a .jar file first.'; return; }
   const file = inp.files[0];
-  msg.textContent = `Uploading ${file.name} globally...`;
-  const res = await fetch(`/api/admin/mods/upload?name=${encodeURIComponent(file.name)}`, {
-    method: 'POST', credentials: 'same-origin', body: file,
-  });
+  msg.textContent = `Uploading ${file.name}...`;
+  const res = await fetch(`/api/admin/mods/upload?name=${encodeURIComponent(file.name)}`, { method: 'POST', credentials: 'same-origin', body: file });
   const data = await res.json();
-  if (data.ok) {
-    msg.textContent = `Uploaded ${data.name} globally! Click Restart Running Bots to load.`;
-    inp.value = '';
-    loadGlobalMods();
-    loadAdminData();
-  } else {
-    msg.textContent = data.error || 'Upload failed';
-  }
+  if (data.ok) { msg.textContent = `Uploaded ${data.name}! Click Restart Running Bots.`; inp.value = ''; loadGlobalMods(); loadAdminData(); }
+  else msg.textContent = data.error || 'Upload failed';
 }
 
 async function toggleGlobalMod(name, enabled, isCore) {
-  if (!enabled && isCore && !confirm(`${name} is a core mod (Fabric API). Disable anyway?`)) return;
+  if (!enabled && isCore && !confirm(`${name} is a core mod. Disable anyway?`)) return;
   await api('/api/admin/mods/toggle', { method: 'POST', body: JSON.stringify({ name, enabled, force: !!isCore }) });
-  showToast(`${enabled ? 'Enabled' : 'Disabled'} ${name} globally.`);
+  showToast(`${enabled ? 'Enabled' : 'Disabled'} ${name}.`);
   loadGlobalMods();
 }
 
 async function deleteGlobalMod(name) {
   if (!confirm(`Permanently delete ${name} from ALL bots?`)) return;
   await api('/api/admin/mods/delete', { method: 'POST', body: JSON.stringify({ name }) });
-  showToast(`Deleted ${name} globally.`);
-  loadGlobalMods();
-  loadAdminData();
+  showToast(`Deleted ${name}.`);
+  loadGlobalMods(); loadAdminData();
 }
 
 async function restartAllBotsForMods() {
   if (!confirm('Restart all currently running bots to apply global mod changes?')) return;
   const res = await api('/api/admin/mods/restart-all', { method: 'POST', body: '{}' });
-  showToast(`Restarted ${res.count || 0} running bot(s) with updated global mods.`);
+  showToast(`Restarted ${res.count || 0} bot(s).`);
   loadAdminData();
 }
 
@@ -3099,7 +3628,7 @@ async function revokeClientSessions() {
 
 async function toggleBotRenderMode(botId, mode) {
   await api(`/api/admin/bots/${encodeURIComponent(botId)}/render-mode`, { method: 'POST', body: JSON.stringify({ render_mode: mode }) });
-  showToast(`Switched ${botId} to ${mode} mode.`);
+  showToast(`Switched ${botId} to ${mode}.`);
   loadAdminData();
 }
 
@@ -3110,12 +3639,10 @@ async function uploadVaultFile() {
   if (!inp.files?.length) { msg.textContent = 'Select a file first.'; return; }
   const file = inp.files[0];
   msg.textContent = `Uploading ${file.name}...`;
-  const res = await fetch(`/api/files/upload?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(file.name)}`, {
-    method: 'POST', credentials: 'same-origin', body: file,
-  });
+  const res = await fetch(`/api/files/upload?kind=${encodeURIComponent(kind)}&name=${encodeURIComponent(file.name)}`, { method: 'POST', credentials: 'same-origin', body: file });
   const data = await res.json();
   if (data.ok) { msg.textContent = `Uploaded ${data.name}`; inp.value = ''; loadAdminData(); }
-  else { msg.textContent = data.error || 'Upload failed'; }
+  else msg.textContent = data.error || 'Upload failed';
 }
 
 async function deleteVaultFile(kind, name) {
@@ -3137,10 +3664,7 @@ async function fetchAdminLogs() {
 let selfTestPoll = null;
 let donutProbePoll = null;
 
-function fmtMoney(v) {
-  if (v == null || v < 0) return '—';
-  return '$' + Number(v).toLocaleString();
-}
+function fmtMoney(v) { return (v == null || v < 0) ? '—' : '$' + Number(v).toLocaleString(); }
 
 async function refreshDonutProbeStatus() {
   if (currentRole !== 'admin') return;
@@ -3150,41 +3674,22 @@ async function refreshDonutProbeStatus() {
     const badge = document.getElementById('dpStateBadge');
     if (badge) {
       badge.textContent = st.active ? `${st.phase || 'RUNNING'}` : overall;
-      badge.className = 'badge ' + (
-        overall === 'PASS' ? 'ok' :
-        (overall === 'FAIL' || overall === 'LOW_BALANCE' ? 'danger' :
-        (overall === 'PARTIAL' ? 'warn' :
-        (st.active || overall === 'RUNNING' ? 'info' : 'neutral')))
-      );
+      badge.className = 'badge ' + (overall === 'PASS' ? 'ok' : ((overall === 'FAIL' || overall === 'LOW_BALANCE') ? 'danger' : (overall === 'PARTIAL' ? 'warn' : ((st.active || overall === 'RUNNING') ? 'info' : 'neutral'))));
     }
     const det = document.getElementById('dpDetail');
     if (det) {
       const im = st.installed_mod || {};
-      if (im.present && im.outdated) {
-        det.style.color = '#fda4af';
-        det.textContent = `Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.96'} JAR in Global Mods (delete older JARs) before running!`;
-      } else if (im.present && im.duplicate) {
-        det.style.color = '#fde68a';
-        det.textContent = `Multiple Farm Engine JARs in Global Mods (${(im.jars || []).length} found) — keep ONLY the latest JAR!`;
-      } else {
-        det.style.color = '';
-        det.textContent = st.detail || '';
-      }
+      if (im.present && im.outdated) { det.style.color = '#fca5a5'; det.textContent = `Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.96'} JAR in Global Mods!`; }
+      else if (im.present && im.duplicate) { det.style.color = '#fde68a'; det.textContent = `Multiple Farm Engine JARs in Global Mods (${(im.jars || []).length}) — keep ONLY latest!`; }
+      else { det.style.color = ''; det.textContent = st.detail || ''; }
     }
-    const accEl = document.getElementById('dpKpiAcc');
-    const balEl = document.getElementById('dpKpiBal');
+    const accEl = document.getElementById('dpKpiAcc'), balEl = document.getElementById('dpKpiBal');
     if (accEl) accEl.textContent = st.username || (st.bot_running ? 'Joining...' : '—');
     if (balEl) balEl.textContent = `${fmtMoney(st.start_balance)} → ${fmtMoney(st.end_balance)}` + (st.spent >= 0 ? ` (spent ${fmtMoney(st.spent)})` : '');
-
-    const s = st.settings || {};
-    const setEl = document.getElementById('dpKpiSet');
-    const setSub = document.getElementById('dpKpiSetSub');
+    const s = st.settings || {}, setEl = document.getElementById('dpKpiSet'), setSub = document.getElementById('dpKpiSetSub');
     if (setEl) setEl.textContent = s.ok ? 'PASS' : (s.mob_spawns ? 'CHECK' : '—');
     if (setSub) setSub.textContent = s.mob_spawns ? `Mob:${s.mob_spawns} · Ph:${s.phantom_spawning} · NV:${s.night_vision}` : (s.detail || '');
-
-    const o = st.order || {};
-    const ordEl = document.getElementById('dpKpiOrd');
-    const ordSub = document.getElementById('dpKpiOrdSub');
+    const o = st.order || {}, ordEl = document.getElementById('dpKpiOrd'), ordSub = document.getElementById('dpKpiOrdSub');
     if (ordEl) {
       if (o.ok && o.outbid_price > 0) ordEl.textContent = `${o.ordered_qty || o.qty}x @ $${o.outbid_price}`;
       else if (o.ok && o.skipped_existing) ordEl.textContent = 'EXISTS';
@@ -3192,40 +3697,21 @@ async function refreshDonutProbeStatus() {
       else if (o.item) ordEl.textContent = o.ok ? 'PASS' : (st.active && st.phase === 'ORDER_TEST' ? 'TESTING...' : 'FAIL');
       else ordEl.textContent = '—';
     }
-    if (ordSub) {
-      const mMax = o.market_max_price > 0 ? `Top $${Math.ceil(o.market_max_price)}` : 'No market top';
-      const flt = o.filter_clicks != null ? ` · ${o.filter_clicks} filter clk` : '';
-      const tax = o.total_with_tax > 0 ? ` · w/tax $${o.total_with_tax}` : '';
-      ordSub.textContent = o.item ? `${mMax}${flt}${tax}` : '';
-    }
-
-    const sh = st.shop || {};
-    const shEl = document.getElementById('dpKpiShop');
-    const shSub = document.getElementById('dpKpiShopSub');
+    if (ordSub) ordSub.textContent = o.item ? `${o.market_max_price > 0 ? 'Top $' + Math.ceil(o.market_max_price) : 'No market top'}${o.filter_clicks != null ? ' · ' + o.filter_clicks + ' clk' : ''}${o.total_with_tax > 0 ? ' · w/tax $' + o.total_with_tax : ''}` : '';
+    const sh = st.shop || {}, shEl = document.getElementById('dpKpiShop'), shSub = document.getElementById('dpKpiShopSub');
     if (shEl) shEl.textContent = sh.ok ? 'PASS' : (sh.low_balance ? 'LOW BAL' : (st.active && st.phase === 'SHOP_TEST' ? 'TESTING...' : (sh.detail && sh.detail !== 'Pending' ? 'FAIL' : '—')));
-    if (shSub) {
-      const d = sh.deltas || {};
-      const parts = Object.keys(d).map(k => `${k}:+${d[k]}`);
-      shSub.textContent = parts.length ? `${parts.join(' · ')} (${sh.confirm_dialogs || 0} confirm)` : (sh.detail || '');
-    }
-
-    const ar = st.area_scan || {};
-    const arEl = document.getElementById('dpKpiArea');
-    const arSub = document.getElementById('dpKpiAreaSub');
+    if (shSub) { const d = sh.deltas || {}; const parts = Object.keys(d).map(k => `${k}:+${d[k]}`); shSub.textContent = parts.length ? `${parts.join(' · ')} (${sh.confirm_dialogs || 0} confirm)` : (sh.detail || ''); }
+    const ar = st.area_scan || {}, arEl = document.getElementById('dpKpiArea'), arSub = document.getElementById('dpKpiAreaSub');
     if (arEl) arEl.textContent = ar.ok ? 'OK' : '—';
     if (arSub) arSub.textContent = ar.detail || '';
-
     const box = document.getElementById('dpLogBox');
-    if (box && st.logs && st.logs.length) {
-      box.textContent = st.logs.join('\n');
-      box.scrollTop = box.scrollHeight;
-    }
-  } catch (e) {}
+    if (box && st.logs && st.logs.length) { box.textContent = st.logs.join('\n'); box.scrollTop = box.scrollHeight; }
+  } catch (_) {}
 }
 
 async function startDonutProbe() {
   const ssid = document.getElementById('dpSsid').value.trim();
-  if (!ssid) { showToast('Paste a Minecraft SSID (access token) first.'); return; }
+  if (!ssid) { showToast('Paste a Minecraft SSID first.'); return; }
   try {
     const res = await api('/api/admin/donut-probe/start', {
       method: 'POST',
@@ -3241,27 +3727,18 @@ async function startDonutProbe() {
       }),
     });
     document.getElementById('dpSsid').value = '';
-    showToast(`Live Probe started for ${res.username} on ${res.server}!`);
+    showToast(`Live Probe started for ${res.username}!`);
     refreshDonutProbeStatus();
-    if (!donutProbePoll) donutProbePoll = setInterval(refreshDonutProbeStatus, 2000);
-  } catch (e) {
-    showToast('Live Probe error: ' + e.message);
-  }
+    if (!donutProbePoll) donutProbePoll = setInterval(() => { if (_activeTab === 'admin' && !document.hidden) refreshDonutProbeStatus(); }, 2500);
+  } catch (e) { showToast('Live Probe error: ' + e.message); }
 }
 
 async function stopDonutProbe() {
-  try {
-    await api('/api/admin/donut-probe/stop', { method: 'POST', body: '{}' });
-    showToast('DonutSMP Live Probe stopped.');
-    refreshDonutProbeStatus();
-  } catch (e) {
-    showToast('Stop probe error: ' + e.message);
-  }
+  try { await api('/api/admin/donut-probe/stop', { method: 'POST', body: '{}' }); showToast('Live Probe stopped.'); refreshDonutProbeStatus(); }
+  catch (e) { showToast('Stop error: ' + e.message); }
 }
 
-function downloadDonutProbeLog() {
-  window.open('/api/admin/donut-probe/download-log', '_blank');
-}
+function downloadDonutProbeLog() { window.open('/api/admin/donut-probe/download-log', '_blank'); }
 
 async function refreshSelfTestStatus() {
   if (currentRole !== 'admin') return;
@@ -3272,28 +3749,23 @@ async function refreshSelfTestStatus() {
     badge.className = 'badge ' + (st.state === 'RUNNING' ? 'ok' : (st.state === 'ERROR' ? 'danger' : (st.state === 'IDLE' ? 'neutral' : 'warn')));
     document.getElementById('stDetail').textContent = st.detail || '';
     const host = st.host_metrics || {};
-    document.getElementById('stKpiTps').textContent = st.tps_1m != null ? st.tps_1m.toFixed(1) : (st.server_running ? '20.0' : '—');
+    document.getElementById('stKpiTps').textContent = st.tps_1m != null ? st.tps_1m.toFixed(1) : (st.server_running ? '120.0' : '—');
     document.getElementById('stKpiCpu').textContent = (host.cpu_percent != null ? host.cpu_percent + '%' : '—') + (host.cpu_cores ? ` (${host.cpu_cores}c)` : '');
-    document.getElementById('stKpiRam').textContent = host.ram_used_gb ? `${host.ram_used_gb} / ${host.ram_total_gb} GB` : '—';
+    document.getElementById('stKpiRam').textContent = host.ram_used_gb ? `${host.ram_used_gb}/${host.ram_total_gb} GB` : '—';
     const bots = st.test_bots || {};
     const leaderBot = bots['selftest-leader'] || (st.prism && st.prism.leader_status ? st.prism.leader_status : null);
     const confirms = leaderBot && leaderBot.procurement ? (leaderBot.procurement.confirm_buys_handled || 0) : 0;
-    const playersCount = (st.joined_players || []).length;
-    document.getElementById('stKpiPlayers').textContent = `${playersCount} online · ${confirms} confirms`;
-    const pluginsTxt = (st.plugins || []).length ? `Plugins: ${st.plugins.join(', ')}` : 'Plugins will auto-install on first click';
-    const prismTxt = st.prism && st.prism.available ? ' · PrismLauncher detected (1.21.11 + Hamud)' : '';
-    document.getElementById('stPluginsLine').textContent = `${pluginsTxt} · Port ${st.server_port}${prismTxt}`;
+    document.getElementById('stKpiPlayers').textContent = `${(st.joined_players || []).length} online · ${confirms} confirms`;
+    const pluginsTxt = (st.plugins || []).length ? `Plugins: ${st.plugins.join(', ')}` : 'Plugins auto-install on click';
+    document.getElementById('stPluginsLine').textContent = `${pluginsTxt} · Port ${st.server_port}${st.prism && st.prism.available ? ' · PrismLauncher detected' : ''}`;
     const logBox = document.getElementById('stLogBox');
-    if (st.logs && st.logs.length) {
-      logBox.textContent = st.logs.join('\n');
-      logBox.scrollTop = logBox.scrollHeight;
-    }
-  } catch (e) {}
+    if (st.logs && st.logs.length) { logBox.textContent = st.logs.join('\n'); logBox.scrollTop = logBox.scrollHeight; }
+  } catch (_) {}
 }
 
 async function startSelfTest(pcPrismOnly) {
   try {
-    const res = await api('/api/admin/selftest/start', {
+    await api('/api/admin/selftest/start', {
       method: 'POST',
       body: JSON.stringify({
         mode: document.getElementById('stMode').value,
@@ -3304,12 +3776,10 @@ async function startSelfTest(pcPrismOnly) {
         pc_prism_only: !!pcPrismOnly,
       }),
     });
-    showToast(pcPrismOnly ? 'PC Local Server + PrismLauncher test started!' : 'Render Truth 1-Click Test started!');
+    showToast(pcPrismOnly ? 'PC Local Server + PrismLauncher test started!' : 'Render Truth 1-Click Test started (120 TPS)!');
     refreshSelfTestStatus();
-    if (!selfTestPoll) selfTestPoll = setInterval(refreshSelfTestStatus, 3000);
-  } catch (e) {
-    showToast('Self-Test error: ' + e.message);
-  }
+    if (!selfTestPoll) selfTestPoll = setInterval(() => { if (_activeTab === 'admin' && !document.hidden) refreshSelfTestStatus(); }, 3000);
+  } catch (e) { showToast('Self-Test error: ' + e.message); }
 }
 
 async function triggerWorldAutoSetup(target) {
@@ -3324,21 +3794,14 @@ async function triggerWorldAutoSetup(target) {
         fast_shop: document.getElementById('stFastShop').checked,
       }),
     });
-    showToast(res.message || '1-Click World Auto-Setup triggered!');
+    showToast(res.message || '1-Click World Auto-Setup triggered (120 TPS)!');
     refreshSelfTestStatus();
-  } catch (e) {
-    showToast('World setup error: ' + e.message);
-  }
+  } catch (e) { showToast('World setup error: ' + e.message); }
 }
 
 async function stopSelfTest() {
-  try {
-    await api('/api/admin/selftest/stop', { method: 'POST', body: '{}' });
-    showToast('Local test server & test bots stopped.');
-    refreshSelfTestStatus();
-  } catch (e) {
-    showToast('Stop error: ' + e.message);
-  }
+  try { await api('/api/admin/selftest/stop', { method: 'POST', body: '{}' }); showToast('Local test server stopped.'); refreshSelfTestStatus(); }
+  catch (e) { showToast('Stop error: ' + e.message); }
 }
 
 const _origLoadAdminData = loadAdminData;
@@ -3346,17 +3809,22 @@ loadAdminData = async function() {
   await _origLoadAdminData();
   await loadGlobalMods();
   await loadSchematics();
-  await loadTelemetry();
+  await loadTelemetry(true);
   await refreshDonutProbeStatus();
   await refreshSelfTestStatus();
-  if (!donutProbePoll) donutProbePoll = setInterval(() => {
-    if (!document.getElementById('viewAdmin').classList.contains('hidden')) refreshDonutProbeStatus();
-  }, 2000);
-  if (!selfTestPoll) selfTestPoll = setInterval(() => {
-    if (!document.getElementById('viewAdmin').classList.contains('hidden')) refreshSelfTestStatus();
-  }, 3000);
+  if (!donutProbePoll) donutProbePoll = setInterval(() => { if (_activeTab === 'admin' && !document.hidden) refreshDonutProbeStatus(); }, 2500);
+  if (!selfTestPoll) selfTestPoll = setInterval(() => { if (_activeTab === 'admin' && !document.hidden) refreshSelfTestStatus(); }, 3000);
 };
 
+/* Boot Pixel-Art Sprites + Real Three.js 3D Minecraft World + Panel App */
+buildMinecraftIcons();
+window.addEventListener('DOMContentLoaded', () => {
+  initMinecraft3DWorld();
+  attachRevealAndTilt(document);
+});
+window.addEventListener('load', () => {
+  initMinecraft3DWorld();
+});
 initApp();
 </script>
 </body>

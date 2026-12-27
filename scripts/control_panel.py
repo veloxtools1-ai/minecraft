@@ -29,6 +29,7 @@ import os
 import re
 import secrets
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -438,9 +439,9 @@ def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 120) -> 
         return []
 
 
-# ==================== ADMIN-ONLY VISUAL DEBUG STREAM (CAPPED AT 8 FPS) ====================
+# ==================== LOW-LATENCY LIVE SCREEN STREAM (CAPPED AT 12 FPS, AUTO-OFF WHEN IDLE) ====================
 
-ADMIN_MAX_STREAM_FPS = max(2, min(8, int(os.environ.get("STREAM_FPS", "8") or "8")))
+ADMIN_MAX_STREAM_FPS = max(2, min(15, int(os.environ.get("STREAM_FPS", "12") or "12")))
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
@@ -551,11 +552,14 @@ class AdminFrameGrabber:
                 if (time.time() * 1000.0 - self._last_lease_ms) >= 8000.0:
                     self._set_jvm_live_render(True, 20000)
                 proc = await asyncio.create_subprocess_exec(
-                    "ffmpeg", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay",
+                    "ffmpeg", "-loglevel", "error",
+                    "-probesize", "32", "-analyzeduration", "0",
+                    "-fflags", "nobuffer+flush_packets", "-flags", "low_delay",
+                    "-avioflags", "direct", "-max_delay", "0",
                     "-f", "x11grab", "-draw_mouse", "1",
                     "-framerate", str(ADMIN_MAX_STREAM_FPS), "-video_size", f"{w}x{h}",
                     "-i", self.bot.display,
-                    "-c:v", "mjpeg", "-q:v", "14", "-threads", "1",
+                    "-c:v", "mjpeg", "-q:v", "16", "-threads", "1",
                     "-flush_packets", "1", "-f", "mjpeg", "-",
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                 )
@@ -625,7 +629,11 @@ async def handle_admin_mjpeg(bot: bm.BotRuntime, writer: asyncio.StreamWriter) -
     hdrs = (
         "HTTP/1.1 200 OK\r\n"
         "Content-Type: multipart/x-mixed-replace; boundary=frame\r\n"
-        "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+        "Cache-Control: no-store, no-cache, must-revalidate, max-age=0\r\n"
+        "Pragma: no-cache\r\n"
+        "Expires: 0\r\n"
+        "X-Accel-Buffering: no\r\n"
+        "Connection: close\r\n\r\n"
     ).encode("utf-8")
     last_seq = -1
     try:
@@ -788,6 +796,12 @@ async def stream_upload_to_disk(
 async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     assert MANAGER is not None
     try:
+        sock = writer.get_extra_info("socket")
+        if sock is not None:
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
         req_line_b = await asyncio.wait_for(reader.readline(), timeout=15.0)
         if not req_line_b:
             writer.close()
@@ -965,6 +979,31 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 tel_inst = next((x for x in (snap or {}).get("instances", []) if x.get("id") == bot.bot_id), None)
             res = grabber.stats(tel_inst=tel_inst, is_admin=is_admin)
             await send_json(writer, res if is_admin else sanitize_for_client(res))
+            return
+
+        if path.startswith("/api/stream/") and path.endswith("/frame.jpg") and method == "GET":
+            bid = path[len("/api/stream/"):-len("/frame.jpg")].strip("/")
+            bot = MANAGER.get_bot(bid or None)
+            grabber = get_admin_grabber(bot)
+            vid = id(writer)
+            grabber.add_viewer(vid)
+            try:
+                if not grabber.latest_jpeg:
+                    try:
+                        await asyncio.wait_for(grabber.event.wait(), timeout=0.6)
+                    except asyncio.TimeoutError:
+                        pass
+                jpg = grabber.latest_jpeg
+                if jpg:
+                    await send_http_response(
+                        writer, 200, "OK", jpg, "image/jpeg",
+                        extra_headers=[("X-Accel-Buffering", "no")],
+                    )
+                else:
+                    await send_http_response(writer, 204, "No Content", b"", "image/jpeg")
+            finally:
+                # Keep viewer lease alive briefly only for MJPEG; single-frame callers keep/stop explicitly
+                grabber.viewers.discard(vid)
             return
 
         if path.startswith("/api/stream/") and method == "GET":
@@ -1232,7 +1271,17 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         if path == "/api/admin/telemetry" and method == "GET":
             assert TELEMETRY is not None
-            snap = await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
+            force_refresh = (query.get("force") or ["0"])[0] == "1"
+            cached = None if force_refresh else TELEMETRY.get_last_snapshot(MANAGER, SELFTEST)
+            cache_fresh = False
+            if cached and (time.time() - float(cached.get("container", {}).get("ts") or 0)) < 3.0:
+                cached_sig = sorted((x.get("id"), bool(x.get("running")), bool(x.get("suspended"))) for x in (cached.get("instances") or []))
+                live_sig = sorted((b.bot_id, bool(b.running), bool(b.suspended)) for b in MANAGER.bots.values())
+                cache_fresh = (cached_sig == live_sig)
+            if cache_fresh and cached is not None:
+                snap = cached
+            else:
+                snap = await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
             for inst in snap.get("instances") or []:
                 g = ADMIN_GRABBERS.get(inst.get("id") or "")
                 inst["stream_fps"] = g.stream_fps() if g else 0.0
@@ -1486,6 +1535,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             alerts = sum(1 for p in pairs if (p.get("watchdog") or {}).get("alert"))
             snap = TELEMETRY.get_last_snapshot(MANAGER, SELFTEST) if (is_admin and TELEMETRY is not None) else None
             lw = (snap or {}).get("lag_warning") if is_admin else None
+            c_ram = ((snap or {}).get("container") or {}).get("ram") if is_admin else None
             payload = {
                 "ok": True,
                 "uptime_s": int(time.time() - BOOT_TIME),
@@ -1495,7 +1545,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 "expires_at": 0 if is_admin else access_cfg["client_expires_at"],
                 "lag_warning": lw if is_admin else None,
                 "container_metrics": (snap or {}).get("container") if is_admin else None,
-                "system_mem": bm.get_system_mem() if is_admin else None,
+                "system_mem": (c_ram if c_ram else bm.get_system_mem()) if is_admin else None,
             }
             await send_json(writer, payload)
             return
