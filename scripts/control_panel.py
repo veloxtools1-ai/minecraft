@@ -41,6 +41,7 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 import bot_manager as bm  # noqa: E402
+import discord_alerts as da  # noqa: E402
 import donut_live_probe as dlp  # noqa: E402
 import local_test_server as lts  # noqa: E402
 import socks5_tunnel as st  # noqa: E402
@@ -55,6 +56,7 @@ MANAGER: bm.BotManager | None = None
 SELFTEST: lts.LocalTestServerManager | None = None
 DONUT_PROBE: dlp.DonutLiveProbeManager | None = None
 TELEMETRY: tel.RenderTelemetrySampler | None = None
+ALERTS: da.DiscordAlertMonitor | None = None
 
 CLIENT_ALLOWED_BOT_FIELDS = {
     "username", "access_token", "account_mode",
@@ -930,6 +932,32 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
         # ==================== ADMIN ENDPOINTS ====================
 
+        if path == "/api/admin/alerts" and method == "GET":
+            cfg = ALERTS.get_config() if ALERTS else {}
+            await send_json(writer, {
+                "ok": True,
+                "config": cfg,
+                "recent_alerts": list(reversed(ALERTS.recent_alerts[-20:])) if ALERTS else [],
+            })
+            return
+
+        if path == "/api/admin/alerts" and method == "PUT":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+                cfg = ALERTS.update_config(data) if ALERTS else {}
+                await send_json(writer, {"ok": True, "config": cfg})
+            except Exception as exc:
+                await send_json(writer, {"ok": False, "error": str(exc)}, status=400)
+            return
+
+        if path == "/api/admin/alerts/test" and method == "POST":
+            if ALERTS is None:
+                await send_json(writer, {"ok": False, "error": "Alert monitor not initialized"}, status=503)
+                return
+            ok, msg = await asyncio.to_thread(ALERTS.send_test_alert)
+            await send_json(writer, {"ok": ok, "message": msg}, status=200 if ok else 400)
+            return
+
         if path == "/api/admin/access" and method == "GET":
             files_info = list_managed_files()
             await send_json(writer, {
@@ -1235,13 +1263,6 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     await bot.start()
                 await send_json(writer, {"ok": True, "bot": bot.public_summary(MANAGER.watchdog)})
                 return
-            if method == "POST" and act == "launch":
-                try:
-                    res = await MANAGER.launch_pair(pid)
-                    await send_json(writer, res if is_admin else sanitize_for_client(res))
-                except Exception as exc:
-                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
-                return
             if method == "POST" and act == "start":
                 try:
                     await bot.start()
@@ -1400,6 +1421,8 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                         clean["worker"] = filter_client_bot_payload(data["worker"])
                     if isinstance(data.get("settings"), dict):
                         clean["settings"] = filter_client_pair_settings(data["settings"])
+                    if "trusted_players" in data:
+                        clean["trusted_players"] = data["trusted_players"]
                     data = clean
                 pair = await MANAGER.create_pair(data)
                 await send_json(writer, {"ok": True, "pair": pair if is_admin else sanitize_for_client(pair)})
@@ -1421,6 +1444,8 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                         clean = {}
                         if data.get("name"):
                             clean["name"] = str(data["name"]).strip()[:48]
+                        if "trusted_players" in data:
+                            clean["trusted_players"] = data["trusted_players"]
                         if isinstance(data.get("settings"), dict):
                             clean["settings"] = filter_client_pair_settings(data["settings"])
                         data = clean
@@ -1438,6 +1463,28 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 try:
                     res = await MANAGER.launch_pair(pid)
                     await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
+                return
+            if method == "POST" and act == "basics":
+                try:
+                    res = await MANAGER.do_basics_pair(pid)
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
+                return
+            if method == "POST" and act == "resume":
+                try:
+                    res = await MANAGER.resume_pair(pid)
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
+                return
+            if method == "PUT" and act == "trusted":
+                try:
+                    data = json.loads(body.decode("utf-8") or "{}")
+                    pair = MANAGER.update_pair_trusted_players(pid, data.get("trusted_players", data.get("players", [])))
+                    await send_json(writer, {"ok": True, "pair": pair if is_admin else sanitize_for_client(pair)})
                 except Exception as exc:
                     await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
                 return
@@ -1515,13 +1562,6 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 await MANAGER.delete_bot(bid)
                 await send_json(writer, {"ok": True, "deleted": bid})
                 return
-            if method == "POST" and act == "launch":
-                try:
-                    res = await MANAGER.launch_pair(pid)
-                    await send_json(writer, res if is_admin else sanitize_for_client(res))
-                except Exception as exc:
-                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
-                return
             if method == "POST" and act == "start":
                 if not is_admin:
                     running_other = sum(1 for b in MANAGER.bots.values() if b.bot_id != bid and b.running)
@@ -1592,11 +1632,13 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
 
 
 async def _telemetry_bg_loop(stop_event: asyncio.Event) -> None:
-    """Samples real Render cgroup CPU/RAM & per-PID CPU deltas every 2.5s so metrics are always instant & fresh."""
+    """Samples real Render cgroup CPU/RAM & evaluates Discord stall/death alerts every 2.5s."""
     while not stop_event.is_set():
         try:
             if TELEMETRY is not None and MANAGER is not None:
                 await asyncio.to_thread(TELEMETRY.collect_full_snapshot, MANAGER, SELFTEST)
+            if ALERTS is not None and MANAGER is not None:
+                await asyncio.to_thread(ALERTS.evaluate_all, MANAGER)
         except Exception:
             pass
         try:
@@ -1606,13 +1648,14 @@ async def _telemetry_bg_loop(stop_event: asyncio.Event) -> None:
 
 
 async def main() -> None:
-    global MANAGER, SELFTEST, DONUT_PROBE, TELEMETRY
+    global MANAGER, SELFTEST, DONUT_PROBE, TELEMETRY, ALERTS
     if not get_admin_email() or not get_admin_password():
         print("[panel] WARNING: ADMIN_EMAIL or ADMIN_PASSWORD not set; admin login disabled until configured.", flush=True)
     MANAGER = bm.BotManager()
     SELFTEST = lts.LocalTestServerManager(data_dir=bm.get_storage_root(), repo_root=os.path.dirname(SCRIPT_DIR))
     DONUT_PROBE = dlp.DonutLiveProbeManager()
     TELEMETRY = tel.RenderTelemetrySampler()
+    ALERTS = da.DiscordAlertMonitor(bm.get_storage_root())
     TELEMETRY.sample_container()  # Prime cgroup/proc CPU baseline immediately at boot
     await MANAGER.start_auto_bots()
 

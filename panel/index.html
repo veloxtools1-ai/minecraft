@@ -307,6 +307,36 @@ tr.row-susp td{opacity:.65}
         </div>
       </div>
 
+      <div class="subbox" style="margin-bottom:16px;border-color:rgba(245,158,11,0.45)">
+        <div class="modal-head" style="margin-bottom:8px">
+          <h4 style="margin:0">Discord Webhook Alerts (10m Stall · Death · Crash · Fatal)</h4>
+          <span id="admAlertBadge" class="badge ok">ACTIVE</span>
+        </div>
+        <div class="pair-meta" style="margin-bottom:10px">Automatically alerts Discord whenever any Leader or Worker stays stopped/stalled for 10+ minutes continuously, dies in-game, crashes, or hits low balance / ban / expired SSID.</div>
+        <div class="grid-2" style="margin-bottom:8px">
+          <div class="field">
+            <label>Discord Webhook URL (Admin Only)</label>
+            <input id="admAlertWebhook" type="text" placeholder="https://discord.com/api/webhooks/..." autocomplete="off" />
+          </div>
+          <div class="grid-2" style="gap:8px">
+            <div class="field">
+              <label>Stall Threshold (minutes)</label>
+              <input id="admAlertMinutes" type="number" min="1" max="120" value="10" />
+            </div>
+            <div class="field" style="display:flex;align-items:flex-end;padding-bottom:6px">
+              <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer">
+                <input type="checkbox" id="admAlertEnabled" checked /> Enabled
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="inline-row" style="gap:8px;flex-wrap:wrap">
+          <button class="primary sm" onclick="saveDiscordAlerts()">Save Webhook</button>
+          <button class="ghost sm" onclick="testDiscordAlert()">Send Test Alert</button>
+          <span id="admAlertMsg" class="pair-meta"></span>
+        </div>
+      </div>
+
       <div class="subbox" style="margin-bottom:16px;border-color:rgba(59,130,246,0.45)">
         <div class="modal-head" style="margin-bottom:8px">
           <h4 style="margin:0">Real DonutSMP Live Probe Test (Admin Only · SSID)</h4>
@@ -703,6 +733,10 @@ tr.row-susp td{opacity:.65}
         <span>Skip Lava Placement</span>
         <input type="checkbox" id="setSkipLava" />
       </div>
+      <div class="field" style="margin-top:10px">
+        <label>Trusted Players for /tpa &amp; /tpahere (comma-separated IGNs — Leader &amp; Worker are always trusted automatically)</label>
+        <input id="setTrustedPlayers" type="text" placeholder="YourIGN, FriendIGN" />
+      </div>
     </div>
 
     <div id="setErr" class="err"></div>
@@ -1035,6 +1069,12 @@ function renderBotMini(bot, roleLabel) {
         <input id="${inpId}" style="padding:5px 8px;font-size:12px" placeholder="/tpa, /home, /bal or chat..." onkeydown="if(event.key==='Enter')sendBotChat('${esc(bot.id)}','${inpId}')" />
         <button class="primary sm" style="padding:5px 10px;font-size:12px;white-space:nowrap" onclick="sendBotChat('${esc(bot.id)}','${inpId}')">Send</button>
       </div>
+      ${isLive ? `<div class="inline-row" style="margin-top:6px;gap:5px;flex-wrap:wrap">
+        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="quickBotCmd('${esc(bot.id)}','/home 1')">/home 1</button>
+        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="quickBotCmd('${esc(bot.id)}','/home 2')">/home 2</button>
+        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="quickBotCmd('${esc(bot.id)}','/bal')">/bal</button>
+        <button class="ghost sm" style="padding:2px 6px;font-size:10px" onclick="promptTpa('${esc(bot.id)}','${esc(bot.username)}')">/tpa...</button>
+      </div>` : ''}
     </div>
   `;
 }
@@ -1128,6 +1168,21 @@ async function sendBotChat(botId, inputId) {
   }
 }
 
+async function quickBotCmd(botId, cmdText) {
+  try {
+    await api(`/api/bots/${encodeURIComponent(botId)}/chat`, { method: 'POST', body: JSON.stringify({ text: cmdText }) });
+    showToast(`Sent: ${cmdText}`);
+  } catch (e) {
+    showToast('Command error: ' + e.message);
+  }
+}
+
+async function promptTpa(botId, username) {
+  const target = prompt(`Send /tpa from ${username} to which trusted player IGN?`);
+  if (!target || !target.trim()) return;
+  await quickBotCmd(botId, `/tpa ${target.trim()}`);
+}
+
 async function sendPublicScreenChat() {
   if (!_publicVisualBotId) return;
   await sendBotChat(_publicVisualBotId, 'pubScreenCmd');
@@ -1177,21 +1232,28 @@ function renderPairs(pairs) {
     const botsAllRunning = Boolean(p.bots_all_running);
     const botsRunning = Boolean(p.bots_running);
     const botsOnline = Boolean(p.bots_online);
+    const trustedList = Array.isArray(p.trusted_players) ? p.trusted_players : [];
+    const trustedHtml = `<div class="pair-meta" style="margin-top:4px">Trusted TP: <strong>${esc([p.leader?.username, p.worker?.username, ...trustedList].filter(Boolean).join(', ') || 'Pair only')}</strong> · <a href="#" style="color:#60a5fa" onclick="event.preventDefault();editTrustedPrompt('${esc(p.id)}')">Edit Trusted TP</a></div>`;
     const launchBtn = !botsAllRunning
-      ? `<button class="primary sm" onclick="launchPair('${esc(p.id)}')">1. Launch Bots</button>`
-      : `<button class="ghost sm" onclick="disconnectPair('${esc(p.id)}')">Disconnect Bots</button>`;
+      ? `<button class="primary sm" onclick="launchPair('${esc(p.id)}')">1. Launch</button>`
+      : `<button class="ghost sm" onclick="disconnectPair('${esc(p.id)}')">Disconnect</button>`;
+    const basicsBtn = `<button class="ghost sm" title="Runs /settings: Mob Spawns OFF, Phantom OFF, Night Vision ON, Teleport Confirm Menus OFF" onclick="doBasicsPair('${esc(p.id)}')">2. Do Basics</button>`;
+    const resumeBtn = (!p.active && (p.has_checkpoint || (prog.built > 0)))
+      ? `<button class="primary sm" title="Resume right where bots left off without rebuilding stash chests" onclick="resumePair('${esc(p.id)}')">Resume</button>`
+      : '';
     const actionBtn = p.active
       ? `<button class="stop-btn" onclick="stopPair('${esc(p.id)}')">Stop Farm</button>`
       : (botsOnline || botsRunning
-          ? `<button class="start-btn" onclick="startPair('${esc(p.id)}')">2. Start Farm</button>`
-          : `<button class="ghost sm" title="Launch bots first, TP them to the mined area, then click Start Farm" onclick="startPair('${esc(p.id)}')">2. Start Farm</button>`);
+          ? `<button class="start-btn" onclick="startPair('${esc(p.id)}')">3. Start Farm</button>`
+          : `<button class="ghost sm" title="Launch -> Do Basics -> TP to mined area -> Start Farm" onclick="startPair('${esc(p.id)}')">3. Start Farm</button>`);
 
     return `
       <div class="pair-card ${wd.alert ? 'alert' : ''}">
         <div class="pair-top">
           <div>
             <div class="pair-title">${esc(p.name)}</div>
-            <div class="pair-meta">Step 1: Launch Bots &amp; TP to mined area → Step 2: Start Farm</div>
+            <div class="pair-meta">1. Launch → 2. Do Basics (/settings) → TP to area → 3. Start Farm (or Resume)</div>
+            ${trustedHtml}
           </div>
           <span class="badge ${esc(wd.severity || 'neutral')}">${esc(wd.label || 'IDLE')}</span>
         </div>
@@ -1216,8 +1278,10 @@ function renderPairs(pairs) {
             <button class="ghost sm" onclick="openSettingsModal('${esc(p.id)}')">Settings</button>
             <button class="ghost sm" onclick="deletePair('${esc(p.id)}')">Delete</button>
           </div>
-          <div class="inline-row" style="gap:8px;flex-wrap:wrap">
+          <div class="inline-row" style="gap:6px;flex-wrap:wrap">
             ${launchBtn}
+            ${basicsBtn}
+            ${resumeBtn}
             ${actionBtn}
           </div>
         </div>
@@ -1237,6 +1301,43 @@ function renderPairs(pairs) {
         try { restored.setSelectionRange(selStart, selEnd); } catch (_) {}
       }
     }
+  }
+}
+
+async function doBasicsPair(id) {
+  try {
+    await api(`/api/pairs/${encodeURIComponent(id)}/basics`, { method: 'POST', body: '{}' });
+    showToast('Running Basics on both bots (Mob OFF, Phantom OFF, Night Vision ON, TP Confirm OFF)...');
+    await refreshAll();
+  } catch (e) {
+    showToast('Do Basics error: ' + e.message);
+  }
+}
+
+async function resumePair(id) {
+  try {
+    await api(`/api/pairs/${encodeURIComponent(id)}/resume`, { method: 'POST', body: '{}' });
+    showToast('Resuming Farm Group from saved checkpoint...');
+    await refreshAll();
+  } catch (e) {
+    showToast('Resume error: ' + e.message);
+  }
+}
+
+async function editTrustedPrompt(id) {
+  const pair = pairsCache.find(x => x.id === id);
+  const cur = (pair?.trusted_players || []).join(', ');
+  const val = prompt('Trusted player IGNs allowed to /tpa & /tpahere (comma-separated; Leader & Worker are always auto-trusted):', cur);
+  if (val === null) return;
+  try {
+    await api(`/api/pairs/${encodeURIComponent(id)}/trusted`, {
+      method: 'PUT',
+      body: JSON.stringify({ trusted_players: val.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean) }),
+    });
+    showToast('Trusted TP list saved and synced to both bots.');
+    await refreshAll();
+  } catch (e) {
+    showToast('Trusted TP error: ' + e.message);
   }
 }
 
@@ -1392,6 +1493,8 @@ function openSettingsModal(pairId) {
   document.getElementById('setStash').checked = s.use_stash_home !== false;
   document.getElementById('setTop5').checked = s.top5_bulk_order !== false;
   document.getElementById('setSkipLava').checked = !!s.skip_lava;
+  const tpEl = document.getElementById('setTrustedPlayers');
+  if (tpEl) tpEl.value = (p.trusted_players || []).join(', ');
   document.getElementById('setErr').textContent = '';
   openModal('settingsModal');
 }
@@ -1399,10 +1502,13 @@ function openSettingsModal(pairId) {
 async function savePairSettings() {
   const id = document.getElementById('setPairId').value;
   try {
+    const tpRaw = (document.getElementById('setTrustedPlayers')?.value || '').trim();
+    const trustedPlayers = tpRaw ? tpRaw.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean) : [];
     await api(`/api/pairs/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify({
         name: document.getElementById('setName').value.trim(),
+        trusted_players: trustedPlayers,
         settings: {
           fast_shop: document.getElementById('setFastShop').checked,
           skip_procurement: document.getElementById('setSkipProc').checked,
@@ -1427,11 +1533,59 @@ async function savePairSettings() {
   }
 }
 
+async function loadDiscordAlertsConfig() {
+  try {
+    const res = await api('/api/admin/alerts');
+    const c = res.config || {};
+    const u = document.getElementById('admAlertWebhook');
+    const m = document.getElementById('admAlertMinutes');
+    const e = document.getElementById('admAlertEnabled');
+    const b = document.getElementById('admAlertBadge');
+    if (u) u.value = c.webhook_url || '';
+    if (m) m.value = c.stall_minutes || 10;
+    if (e) e.checked = c.enabled !== false;
+    if (b) {
+      b.textContent = c.enabled !== false ? 'ACTIVE' : 'OFF';
+      b.className = 'badge ' + (c.enabled !== false ? 'ok' : 'neutral');
+    }
+  } catch (_) {}
+}
+
+async function saveDiscordAlerts() {
+  const msg = document.getElementById('admAlertMsg');
+  try {
+    await api('/api/admin/alerts', {
+      method: 'PUT',
+      body: JSON.stringify({
+        webhook_url: (document.getElementById('admAlertWebhook')?.value || '').trim(),
+        stall_minutes: parseInt(document.getElementById('admAlertMinutes')?.value || '10', 10),
+        enabled: !!document.getElementById('admAlertEnabled')?.checked,
+      }),
+    });
+    if (msg) msg.textContent = 'Saved Discord webhook settings.';
+    loadDiscordAlertsConfig();
+  } catch (e) {
+    if (msg) msg.textContent = 'Error: ' + e.message;
+  }
+}
+
+async function testDiscordAlert() {
+  const msg = document.getElementById('admAlertMsg');
+  if (msg) msg.textContent = 'Sending test alert...';
+  try {
+    const res = await api('/api/admin/alerts/test', { method: 'POST', body: '{}' });
+    if (msg) msg.textContent = res.ok ? `Test alert sent (${res.message})` : `Failed: ${res.message || res.error}`;
+  } catch (e) {
+    if (msg) msg.textContent = 'Error: ' + e.message;
+  }
+}
+
 // ==================== ADMIN CONSOLE ====================
 
 async function loadAdminData() {
   if (currentRole !== 'admin') return;
   try {
+    loadDiscordAlertsConfig();
     const [acc, files, bdata] = await Promise.all([
       api('/api/admin/access'),
       api('/api/files'),
@@ -1893,7 +2047,7 @@ async function refreshDonutProbeStatus() {
       const im = st.installed_mod || {};
       if (im.present && im.outdated) {
         det.style.color = '#fca5a5';
-        det.textContent = `⚠ Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.94'} JAR in Global Mods (delete older JARs) before running!`;
+        det.textContent = `⚠ Outdated Global Mod: v${im.highest || 'old'} — upload Farm Engine v${im.min_required || '2.0.95'} JAR in Global Mods (delete older JARs) before running!`;
       } else if (im.present && im.duplicate) {
         det.style.color = '#fcd34d';
         det.textContent = `⚠ Multiple Farm Engine JARs in Global Mods (${(im.jars || []).length} found) — keep ONLY the latest JAR!`;

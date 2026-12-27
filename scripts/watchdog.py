@@ -201,6 +201,9 @@ class FleetWatchdog:
             }
 
         # 3. Pre-build automated phases (exempt from build-loop checks; monitor only for hard 180s supply stall)
+        if group_state == "BASIC_SETTINGS":
+            return {"code": "BASIC_SETTINGS", "label": "DOING BASICS", "severity": "info", "alert": False, "reason": detail or "Configuring /settings (Gameplay & Teleports)"}
+
         if group_state in ("LOADING_SCHEMATIC", "SCANNING_AREA"):
             return {"code": group_state, "label": "SCANNING AREA", "severity": "info", "alert": False, "reason": detail}
 

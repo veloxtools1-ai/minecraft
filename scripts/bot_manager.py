@@ -395,21 +395,66 @@ class BotRuntime:
         return d
 
     def clear_panel_cmd(self) -> None:
-        """Removes any pending panel_cmd.json so launching a bot never auto-triggers a stale farm start."""
-        p = os.path.join(self.ipc_dir(), "panel_cmd.json")
+        """Removes any pending panel_cmd.json & queued panel_cmds/*.json so launching a bot never auto-triggers a stale farm start."""
+        d = self.ipc_dir()
+        p = os.path.join(d, "panel_cmd.json")
         if os.path.isfile(p):
             try:
                 os.remove(p)
             except OSError:
                 pass
+        qdir = os.path.join(d, "panel_cmds")
+        if os.path.isdir(qdir):
+            for fn in os.listdir(qdir):
+                try:
+                    os.remove(os.path.join(qdir, fn))
+                except OSError:
+                    pass
 
-    def write_panel_cmd(self, payload: dict[str, Any]) -> str:
-        """Atomically writes panel_cmd.json for zero-chat-leak JVM IPC (polled every 5 ticks)."""
+    def write_live_render_lease(self, enabled: bool, ttl_ms: int = 20000) -> str:
+        """Writes live-screen render lease to its own dedicated file so it NEVER clobbers pending chat/farm commands!"""
         d = self.ipc_dir()
+        payload = {
+            "action": "set_live_render",
+            "enabled": bool(enabled),
+            "ttl_ms": int(ttl_ms) if enabled else 0,
+            "ts_ms": int(time.time() * 1000),
+        }
+        lease_dst = os.path.join(d, "live_render_lease.json")
+        lease_tmp = lease_dst + ".tmp"
+        with open(lease_tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, separators=(",", ":"))
+        os.replace(lease_tmp, lease_dst)
+        # Mirror to legacy panel_cmd.json (deduped & non-clobbering since real commands use panel_cmds/ FIFO queue!)
         dst = os.path.join(d, "panel_cmd.json")
         tmp = dst + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(payload, f, separators=(",", ":"))
+        os.replace(tmp, dst)
+        return lease_dst
+
+    def write_panel_cmd(self, payload: dict[str, Any]) -> str:
+        """Atomically enqueues a command into panel_cmds/ (1-tick 50ms FIFO queue, zero clobbering!) and mirrors to panel_cmd.json."""
+        if payload.get("action") == "set_live_render":
+            return self.write_live_render_lease(bool(payload.get("enabled", False)), int(payload.get("ttl_ms", 20000) or 20000))
+        d = self.ipc_dir()
+        qdir = os.path.join(d, "panel_cmds")
+        os.makedirs(qdir, exist_ok=True)
+        ts_ns = time.time_ns()
+        seq = getattr(self, "_cmd_seq", 0) + 1
+        self._cmd_seq = seq
         body = dict(payload)
-        body["ts_ms"] = int(time.time() * 1000)
+        body["ts_ms"] = int(ts_ns // 1_000_000)
+        body["cmd_id"] = f"{ts_ns}_{seq}"
+
+        qdst = os.path.join(qdir, f"{ts_ns:020d}_{seq:06d}.json")
+        qtmp = qdst + ".tmp"
+        with open(qtmp, "w", encoding="utf-8") as f:
+            json.dump(body, f, separators=(",", ":"))
+        os.replace(qtmp, qdst)
+
+        dst = os.path.join(d, "panel_cmd.json")
+        tmp = dst + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(body, f, separators=(",", ":"))
         os.replace(tmp, dst)
@@ -818,6 +863,13 @@ class BotRuntime:
         mc_p = self.mc_proc
         self.mc_proc = None
         if mc_p is not None:
+            # Ask JVM to send a clean server disconnect packet BEFORE SIGTERM so DonutSMP never leaves a ghost "already connected" session!
+            if mc_p.poll() is None:
+                try:
+                    self.write_panel_cmd({"action": "disconnect"})
+                    await asyncio.sleep(1.2)
+                except Exception:
+                    pass
             await asyncio.to_thread(_terminate_proc_group, mc_p, force=False, wait_s=3.5)
         for _, p in list(self.procs.items()):
             if p is not None:
@@ -1244,6 +1296,7 @@ class BotManager:
         pair_wd = l_wd if (l_wd.get("alert") or not w_wd.get("alert")) else w_wd
 
         l_st = (l_sum or {}).get("engine_status") or {}
+        w_st = (w_sum or {}).get("engine_status") or {}
         built = int(l_st.get("built") or 0)
         total = int(l_st.get("total") or 0)
         pct = round((built * 100.0 / total), 1) if total > 0 else 0.0
@@ -1265,6 +1318,9 @@ class BotManager:
             "multibot_port": int(p.get("multibot_port") or BASE_MULTIBOT_PORT),
             "schematic": p.get("schematic") or self._pick_default_schematic(),
             "settings": dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {})),
+            "trusted_players": list(p.get("trusted_players") or []),
+            "basics": l_st.get("basics") or {},
+            "has_checkpoint": bool(l_st.get("has_checkpoint") or w_st.get("has_checkpoint")),
             "created_at": p.get("created_at", 0),
             "active": active,
             "bots_running": l_running or w_running,
@@ -1340,10 +1396,52 @@ class BotManager:
             "multibot_port": port,
             "schematic": self._pick_default_schematic(str(data.get("schematic") or "")),
             "settings": settings,
+            "trusted_players": self._sanitize_trusted_players(data.get("trusted_players")),
             "created_at": int(time.time()),
         }
         self._save_pairs_json()
         return self.build_pair_summary(pid)
+
+    @staticmethod
+    def _sanitize_trusted_players(raw: Any) -> list[str]:
+        if isinstance(raw, str):
+            raw = re.split(r"[,;\s]+", raw)
+        if not isinstance(raw, (list, tuple, set)):
+            return []
+        out: list[str] = []
+        seen: set[str] = set()
+        for item in raw:
+            s = str(item or "").strip()
+            if re.fullmatch(r"[A-Za-z0-9_]{3,16}", s) and s.lower() not in seen:
+                seen.add(s.lower())
+                out.append(s)
+        return out[:32]
+
+    def _pair_effective_trusted(self, p: dict[str, Any]) -> list[str]:
+        base = list(p.get("trusted_players") or [])
+        seen = {x.lower() for x in base}
+        for bid in (p.get("leader_id"), p.get("worker_id")):
+            b = self.bots.get(bid or "")
+            if b and b.username and b.username.lower() not in seen:
+                seen.add(b.username.lower())
+                base.append(b.username)
+        return base
+
+    def update_pair_trusted_players(self, pair_id: str, players: Any) -> dict[str, Any]:
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        clean = self._sanitize_trusted_players(players)
+        p["trusted_players"] = clean
+        self._save_pairs_json()
+        eff = self._pair_effective_trusted(p)
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        if l_bot:
+            l_bot.write_panel_cmd({"action": "set_trusted_players", "players": eff, "partner": w_bot.username if w_bot else ""})
+        if w_bot:
+            w_bot.write_panel_cmd({"action": "set_trusted_players", "players": eff, "partner": l_bot.username if l_bot else ""})
+        return self.build_pair_summary(pair_id)
 
     def update_pair(self, pair_id: str, data: dict[str, Any]) -> dict[str, Any]:
         if pair_id not in self.pairs:
@@ -1363,6 +1461,15 @@ class BotManager:
             for bid in (p.get("leader_id"), p.get("worker_id")):
                 if bid and bid in self.bots:
                     self.bots[bid].write_panel_cmd({"action": "apply_settings", "settings": cur})
+        if "trusted_players" in data:
+            p["trusted_players"] = self._sanitize_trusted_players(data.get("trusted_players"))
+            eff = self._pair_effective_trusted(p)
+            l_bot = self.bots.get(p.get("leader_id") or "")
+            w_bot = self.bots.get(p.get("worker_id") or "")
+            if l_bot:
+                l_bot.write_panel_cmd({"action": "set_trusted_players", "players": eff, "partner": w_bot.username if w_bot else ""})
+            if w_bot:
+                w_bot.write_panel_cmd({"action": "set_trusted_players", "players": eff, "partner": l_bot.username if l_bot else ""})
         self._save_pairs_json()
         return self.build_pair_summary(pair_id)
 
@@ -1430,7 +1537,8 @@ class BotManager:
         if not w_bot.running:
             await w_bot.start()
 
-        # Write zero-chat-leak atomic panel_cmd.json directly to both JVMs!
+        eff_trusted = self._pair_effective_trusted(p)
+        # Write zero-chat-leak atomic FIFO panel_cmd directly to both JVMs!
         l_bot.write_panel_cmd({
             "action": "start_farm_leader",
             "schematic": p.get("schematic") or self._pick_default_schematic(),
@@ -1441,6 +1549,8 @@ class BotManager:
             "order_outbid": int(settings.get("order_outbid", 1)),
             "max_shop_confirm_price": int(settings.get("max_shop_confirm_price", 5000000)),
             "port": port,
+            "trusted_players": eff_trusted,
+            "partner": w_bot.username,
             "settings": settings,
         })
         w_bot.write_panel_cmd({
@@ -1452,9 +1562,51 @@ class BotManager:
             "order_max_price": int(settings.get("order_max_price", 50000)),
             "order_outbid": int(settings.get("order_outbid", 1)),
             "max_shop_confirm_price": int(settings.get("max_shop_confirm_price", 5000000)),
+            "trusted_players": eff_trusted,
+            "partner": l_bot.username,
             "settings": settings,
         })
         return {"ok": True, "action": "start", "pair": self.build_pair_summary(pair_id)}
+
+    async def do_basics_pair(self, pair_id: str) -> dict[str, Any]:
+        """Runs /settings Basics (Mob Spawns OFF, Phantom OFF, Night Vision ON, Teleport Confirm Menus OFF) on both bots."""
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        if not l_bot or not w_bot:
+            raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
+        if l_bot.suspended or w_bot.suspended:
+            raise ValueError("One or both instances in this Farm Group are suspended by Admin.")
+        if not l_bot.running:
+            await l_bot.start()
+        if not w_bot.running:
+            await w_bot.start()
+        eff_trusted = self._pair_effective_trusted(p)
+        l_bot.write_panel_cmd({"action": "do_basics", "trusted_players": eff_trusted, "partner": w_bot.username})
+        w_bot.write_panel_cmd({"action": "do_basics", "trusted_players": eff_trusted, "partner": l_bot.username})
+        return {"ok": True, "action": "basics", "pair": self.build_pair_summary(pair_id)}
+
+    async def resume_pair(self, pair_id: str) -> dict[str, Any]:
+        """Resumes both bots from their saved farm_checkpoint.json / last state without rebuilding stash chests."""
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        if not l_bot or not w_bot:
+            raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
+        if l_bot.suspended or w_bot.suspended:
+            raise ValueError("One or both instances in this Farm Group are suspended by Admin.")
+        if not l_bot.running:
+            await l_bot.start()
+        if not w_bot.running:
+            await w_bot.start()
+        eff_trusted = self._pair_effective_trusted(p)
+        l_bot.write_panel_cmd({"action": "resume_farm", "trusted_players": eff_trusted, "partner": w_bot.username})
+        w_bot.write_panel_cmd({"action": "resume_farm", "trusted_players": eff_trusted, "partner": l_bot.username})
+        return {"ok": True, "action": "resume", "pair": self.build_pair_summary(pair_id)}
 
     async def stop_pair(self, pair_id: str, stop_processes: bool = False) -> dict[str, Any]:
         if pair_id not in self.pairs:
