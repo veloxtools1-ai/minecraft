@@ -1308,6 +1308,78 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 })
             return
 
+        if path == "/api/admin/engine-logs" and method == "GET":
+            bot_id = ((query.get("bot_id") or [""])[0] or "").strip()
+            target = ((query.get("target") or ["engine"])[0] or "engine").strip().lower()
+            flt = ((query.get("filter") or [""])[0] or "").strip().lower()
+            download = ((query.get("download") or ["0"])[0] or "0").strip().lower() in ("1", "true", "yes")
+            try:
+                max_lines = max(50, min(5000, int((query.get("lines") or ["600"])[0])))
+            except Exception:
+                max_lines = 600
+            available_bots: list[dict[str, object]] = []
+            for bid, bobj in MANAGER.bots.items():
+                available_bots.append({
+                    "id": bid,
+                    "username": getattr(bobj, "username", bid),
+                    "role": str(getattr(bobj, "role", getattr(bobj, "bot_role", "solo")) or "solo"),
+                    "running": bool(getattr(bobj, "running", False)),
+                })
+            if target == "paper" or bot_id == "__paper__":
+                sdir = getattr(SELFTEST, "server_dir", "") if SELFTEST is not None else ""
+                chosen_path = os.path.join(sdir, "logs", "latest.log") if sdir else ""
+                dl_name = "paper-server.log"
+            else:
+                bobj = MANAGER.bots.get(bot_id) if bot_id else None
+                if bobj is None and MANAGER.bots:
+                    bobj = next(iter(MANAGER.bots.values()))
+                    bot_id = bobj.bot_id
+                bdir = bobj.game_dir if bobj else os.path.join(bm.get_storage_root(), "bots", bot_id or "selftest-leader")
+                if target == "engine":
+                    chosen_path = os.path.join(bdir, "config", "corz-autobuilder", "engine_debug.log")
+                    dl_name = f"{bot_id or 'bot'}-engine-debug.log"
+                elif target == "stdout":
+                    chosen_path = os.path.join(bdir, "logs", "stdout.log")
+                    dl_name = f"{bot_id or 'bot'}-stdout.log"
+                else:
+                    chosen_path = os.path.join(bdir, "logs", "latest.log")
+                    dl_name = f"{bot_id or 'bot'}-latest.log"
+            size_bytes = 0
+            total_lines = 0
+            text_lines: list[str] = []
+            path_found = bool(chosen_path and os.path.isfile(chosen_path))
+            if path_found:
+                try:
+                    size_bytes = os.path.getsize(chosen_path)
+                    with open(chosen_path, "r", encoding="utf-8", errors="replace") as fh:
+                        all_l = fh.read().splitlines()
+                    total_lines = len(all_l)
+                    if flt:
+                        all_l = [ln for ln in all_l if flt in ln.lower()]
+                    text_lines = all_l[-max_lines:]
+                except Exception as exc:
+                    text_lines = [f"[error reading engine log: {exc}]"]
+            if download:
+                payload = ("\n".join(text_lines) + ("\n" if text_lines else "")).encode("utf-8")
+                await send_http_response(
+                    writer, 200, "OK", payload, "text/plain; charset=utf-8",
+                    extra_headers=[("Content-Disposition", f'attachment; filename="{dl_name}"')],
+                )
+            else:
+                await send_json(writer, {
+                    "ok": True,
+                    "bot_id": bot_id,
+                    "target": target,
+                    "filter": flt,
+                    "path_found": path_found,
+                    "size_bytes": size_bytes,
+                    "total_lines": total_lines,
+                    "line_count": len(text_lines),
+                    "available_bots": available_bots,
+                    "lines": text_lines,
+                })
+            return
+
         if path == "/api/admin/selftest/start" and method == "POST":
             assert SELFTEST is not None
             try:

@@ -1422,6 +1422,39 @@ tr.row-susp td { opacity: 0.65; }
 
     <div class="subbox">
       <div class="modal-head" style="margin-bottom:8px">
+        <h4 style="margin:0">Engine Debug Logs (Direct Fetch · Admin Only)</h4>
+        <span id="engLogMeta" class="badge neutral">READY</span>
+      </div>
+      <div class="inline-row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+        <select id="engLogBot" style="max-width:220px" onchange="fetchAdminEngineLogs()"></select>
+        <select id="engLogTarget" style="max-width:190px" onchange="fetchAdminEngineLogs()">
+          <option value="engine">engine_debug.log (structured)</option>
+          <option value="latest">latest.log (MC client)</option>
+          <option value="stdout">stdout.log (JVM)</option>
+          <option value="paper">Paper Server latest.log</option>
+        </select>
+        <input id="engLogFilter" placeholder="Filter tag/item (e.g. fire_res, order, mutex)" style="max-width:260px" onkeydown="if(event.key==='Enter')fetchAdminEngineLogs()">
+        <button class="primary sm" onclick="fetchAdminEngineLogs()">Fetch Now</button>
+        <label class="muted" style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="engLogAuto" onchange="toggleEngineLogAuto()"> Auto 3s</label>
+        <button class="ghost sm" onclick="copyEngineLogs()">Copy All</button>
+        <button class="ghost sm" onclick="downloadEngineLogs()">Download .log</button>
+      </div>
+      <div class="inline-row" style="flex-wrap:wrap;gap:5px;margin-bottom:8px">
+        <button class="ghost xs" onclick="setEngineLogFilter('')">ALL</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('[ORDER')">[ORDER]</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('[SHOP')">[SHOP]</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('[STASH]')">[STASH]</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('[SUPPLY]')">[SUPPLY]</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('[FIRE_RES]')">[FIRE_RES]</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('[MUTEX]')">[MUTEX]</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('[FARM_STATE]')">[FARM_STATE]</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('error')">ERROR</button>
+      </div>
+      <pre id="engLogBox" class="logbox" style="max-height:280px;font-size:11px;line-height:1.4">(select a bot and click Fetch Now to pull live structured logs directly from Render)</pre>
+    </div>
+
+    <div class="subbox">
+      <div class="modal-head" style="margin-bottom:8px">
         <h4 style="margin:0">Live Visual Screen (Admin · Low-Latency 12 FPS · Auto-Off When Hidden)</h4>
         <span id="admVisualBadge" class="badge neutral">OFF · 0% RENDER CPU</span>
       </div>
@@ -3714,12 +3747,76 @@ async function viewSelfTestLog(target) {
   } catch (e) { if (box) box.textContent = 'Log fetch error: ' + e.message; }
 }
 
+let _engLogTimer = null;
+function setEngineLogFilter(val) {
+  const inp = document.getElementById('engLogFilter');
+  if (inp) inp.value = val;
+  fetchAdminEngineLogs();
+}
+function toggleEngineLogAuto() {
+  if (_engLogTimer) { clearInterval(_engLogTimer); _engLogTimer = null; }
+  const cb = document.getElementById('engLogAuto');
+  if (cb && cb.checked) {
+    fetchAdminEngineLogs();
+    _engLogTimer = setInterval(() => {
+      if (_activeTab === 'admin' && !document.hidden) fetchAdminEngineLogs();
+    }, 3000);
+  }
+}
+function copyEngineLogs() {
+  const box = document.getElementById('engLogBox');
+  if (!box) return;
+  navigator.clipboard?.writeText(box.textContent || '').then(() => showToast('Engine logs copied!')).catch(() => {});
+}
+function downloadEngineLogs() {
+  const botId = document.getElementById('engLogBot')?.value || '';
+  const target = document.getElementById('engLogTarget')?.value || 'engine';
+  const flt = document.getElementById('engLogFilter')?.value || '';
+  const url = `/api/admin/engine-logs?bot_id=${encodeURIComponent(botId)}&target=${encodeURIComponent(target)}&filter=${encodeURIComponent(flt)}&lines=5000&download=1`;
+  window.open(url, '_blank');
+}
+async function fetchAdminEngineLogs() {
+  const botSel = document.getElementById('engLogBot');
+  const tgtSel = document.getElementById('engLogTarget');
+  const fltInp = document.getElementById('engLogFilter');
+  const meta = document.getElementById('engLogMeta');
+  const box = document.getElementById('engLogBox');
+  if (!box) return;
+  const botId = botSel ? botSel.value : '';
+  const target = tgtSel ? tgtSel.value : 'engine';
+  const flt = fltInp ? fltInp.value.trim() : '';
+  try {
+    const res = await api(`/api/admin/engine-logs?bot_id=${encodeURIComponent(botId)}&target=${encodeURIComponent(target)}&filter=${encodeURIComponent(flt)}&lines=800`);
+    if (botSel && Array.isArray(res.available_bots)) {
+      const prev = botSel.value;
+      const opts = res.available_bots.map(b => `<option value="${esc(b.id)}">${esc(b.username)} (${esc(b.role)}${b.running ? ' · ON' : ' · OFF'})</option>`).join('') + `<option value="__paper__">Paper Server (selftest)</option>`;
+      if (botSel.innerHTML !== opts) {
+        botSel.innerHTML = opts;
+        if (prev && [...botSel.options].some(o => o.value === prev)) botSel.value = prev;
+        else if (res.bot_id) botSel.value = res.bot_id;
+      }
+    }
+    if (meta) {
+      const kb = ((res.size_bytes || 0) / 1024).toFixed(1);
+      meta.textContent = res.path_found ? `${res.line_count}/${res.total_lines} lines · ${kb} KB` : 'NO FILE YET';
+      meta.className = res.path_found ? 'badge ok' : 'badge neutral';
+    }
+    box.textContent = (res.lines && res.lines.length)
+      ? res.lines.join('\n')
+      : (res.path_found ? `(0 lines matched filter "${flt}")` : `(no ${target} log file yet for ${res.bot_id || botId} — start bot with v2.0.97+)`);
+    box.scrollTop = box.scrollHeight;
+  } catch (e) {
+    if (meta) { meta.textContent = 'ERR'; meta.className = 'badge err'; }
+    box.textContent = 'Engine log fetch error: ' + e.message;
+  }
+}
+
 async function stopSelfTest() { try { await api('/api/admin/selftest/stop', { method: 'POST', body: '{}' }); showToast('Local test server stopped.'); refreshSelfTestStatus(); } catch (e) { showToast('Stop error: ' + e.message); } }
 
 const _origLoadAdminData = loadAdminData;
 loadAdminData = async function() {
   await _origLoadAdminData();
-  await loadGlobalMods(); await loadSchematics(); await loadTelemetry(true); await refreshDonutProbeStatus(); await refreshSelfTestStatus();
+  await loadGlobalMods(); await loadSchematics(); await loadTelemetry(true); await refreshDonutProbeStatus(); await refreshSelfTestStatus(); await fetchAdminEngineLogs();
   if (!donutProbePoll) donutProbePoll = setInterval(() => { if (_activeTab === 'admin' && !document.hidden) refreshDonutProbeStatus(); }, 2500);
   if (!selfTestPoll) selfTestPoll = setInterval(() => { if (_activeTab === 'admin' && !document.hidden) refreshSelfTestStatus(); }, 3000);
 };
