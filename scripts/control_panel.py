@@ -1126,7 +1126,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
                 mode = str(data.get("mode") or "full_donut_survival").strip()
-                tick_rate = int(data.get("tick_rate") or 20)
+                tick_rate = int(data.get("tick_rate") or 120)
                 include_grimac = False
                 carve_cavity = bool(data.get("carve_cavity", True))
                 fast_shop = bool(data.get("fast_shop", True))
@@ -1155,7 +1155,7 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     target=str(data.get("target") or "auto"),
                     mode=str(data.get("mode") or "full_donut_survival"),
                     carve_cavity=bool(data.get("carve_cavity", True)),
-                    tick_rate=int(data.get("tick_rate") or 20),
+                    tick_rate=int(data.get("tick_rate") or 120),
                     fast_shop=bool(data.get("fast_shop", True)),
                     order_max_price=int(data.get("order_max_price") or 50000),
                     max_shop_confirm_price=int(data.get("max_shop_confirm_price") or 5000000),
