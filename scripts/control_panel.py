@@ -524,7 +524,7 @@ def read_log_tail(bot: bm.BotRuntime, source: str = "all", lines: int = 120) -> 
 
 # ==================== LOW-LATENCY LIVE SCREEN STREAM (CAPPED AT 12 FPS, AUTO-OFF WHEN IDLE) ====================
 
-ADMIN_MAX_STREAM_FPS = max(2, min(15, int(os.environ.get("STREAM_FPS", "12") or "12")))
+ADMIN_MAX_STREAM_FPS = max(2, min(15, int(os.environ.get("STREAM_FPS", "10") or "10")))
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
@@ -642,7 +642,8 @@ class AdminFrameGrabber:
                     "-f", "x11grab", "-draw_mouse", "1",
                     "-framerate", str(ADMIN_MAX_STREAM_FPS), "-video_size", f"{w}x{h}",
                     "-i", self.bot.display,
-                    "-c:v", "mjpeg", "-q:v", "16", "-threads", "1",
+                    "-vf", "scale=480:270",
+                    "-c:v", "mjpeg", "-q:v", "18", "-threads", "1",
                     "-flush_packets", "1", "-f", "mjpeg", "-",
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                 )
