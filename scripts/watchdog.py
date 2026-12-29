@@ -201,7 +201,7 @@ class FleetWatchdog:
             }
 
         # 3. Pre-build automated phases (exempt from build-loop checks; monitor only for hard 180s supply stall)
-        if group_state in ("BASIC_SETTINGS", "BASICS_CLEAR_SHOP"):
+        if group_state in ("BASIC_SETTINGS", "BASICS_ORDER_FILTER", "BASICS_CLEAR_SHOP"):
             return {"code": group_state, "label": "DOING BASICS", "severity": "info", "alert": False, "reason": detail or "Configuring /settings & clearing /shop"}
 
         if group_state in ("LOADING_SCHEMATIC", "SCANNING_AREA"):
@@ -331,6 +331,7 @@ class FleetWatchdog:
             }
 
         # 7. Rule A: Mathematically Proven Oscillation / Place-Break Loop (>= 90s zero net built increase)
+        #    Note: In place-break & A<->B ping-pong loops, acts keeps rising while built stays flat!
         no_build_s = ts - ws.last_built_change_ts
         if no_build_s >= self.OSCILLATION_WINDOW_S:
             win = [s for s in ws.history if (ts - s.ts) <= self.OSCILLATION_WINDOW_S and not s.in_supply and not s.waiting_peer]
@@ -361,22 +362,43 @@ class FleetWatchdog:
                             "reason": f"Loop at ({loc}) for {int(no_build_s)}s — 0 net builds",
                         }
 
-        # 8. Rule B2: Dead-still stall (pos delta < 0.5b and acts delta 0 for >= 120s)
+        # 8. Rule B2/B3: Dead-still stall OR co-op teammate-masked self-action freeze (>= 120s zero self acts)
+        #    Even when shared `built` grows from a teammate (and /home 2 resets pos drift >= 0.5b),
+        #    0 self-actions while IDLE or trapped inside <= 6b box proves this bot is stuck.
         no_acts_s = ts - ws.last_acts_change_ts
         if no_acts_s >= self.IDLE_POS_FREEZE_S:
             win = [s for s in ws.history if (ts - s.ts) <= self.IDLE_POS_FREEZE_S and not s.in_supply and not s.waiting_peer]
             pts = [s.pos for s in win if s.pos is not None]
-            if len(pts) >= 4:
-                max_drift = max(_dist3(pts[0], p) for p in pts)
-                if max_drift < 0.5:
+            if len(win) >= 4:
+                win_acts_gain = max(s.acts for s in win) - min(s.acts for s in win)
+                if win_acts_gain <= 0:
+                    owner_tag = str(st.get("owner") or "").strip()
+                    why = f" ({owner_tag})" if owner_tag else ""
                     loc = st.get("pos") or "?"
-                    return {
-                        "code": "STALL_FREEZE",
-                        "label": "LOOP DETECTED",
-                        "severity": "red",
-                        "alert": True,
-                        "reason": f"Frozen at ({loc}) for {int(no_acts_s)}s — 0 actions",
-                    }
+                    is_idle_state = str(st.get("state") or "").upper() == "IDLE"
+                    max_drift = max(_dist3(pts[0], p) for p in pts) if len(pts) >= 4 else 999.0
+                    trapped_120 = False
+                    if len(pts) >= 4:
+                        span_x = max(p[0] for p in pts) - min(p[0] for p in pts)
+                        span_y = max(p[1] for p in pts) - min(p[1] for p in pts)
+                        span_z = max(p[2] for p in pts) - min(p[2] for p in pts)
+                        trapped_120 = (span_x <= 6.0 and span_y <= 6.0 and span_z <= 6.0)
+                    if max_drift < 0.5:
+                        return {
+                            "code": "STALL_FREEZE",
+                            "label": "LOOP DETECTED",
+                            "severity": "red",
+                            "alert": True,
+                            "reason": f"Frozen at ({loc}) for {int(no_acts_s)}s{why} — 0 actions",
+                        }
+                    if acts > 0 and (is_idle_state or trapped_120):
+                        return {
+                            "code": "LOOP_DETECTED",
+                            "label": "LOOP DETECTED",
+                            "severity": "red",
+                            "alert": True,
+                            "reason": f"Stuck at ({loc}) for {int(no_acts_s)}s{why} — 0 self actions",
+                        }
 
         return {
             "code": "BUILDING",

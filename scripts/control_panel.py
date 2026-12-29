@@ -642,8 +642,7 @@ class AdminFrameGrabber:
                     "-f", "x11grab", "-draw_mouse", "1",
                     "-framerate", str(ADMIN_MAX_STREAM_FPS), "-video_size", f"{w}x{h}",
                     "-i", self.bot.display,
-                    "-vf", "scale=480:270",
-                    "-c:v", "mjpeg", "-q:v", "18", "-threads", "1",
+                    "-c:v", "mjpeg", "-q:v", "5", "-huffman", "optimal", "-threads", "1",
                     "-flush_packets", "1", "-f", "mjpeg", "-",
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                 )
@@ -674,7 +673,7 @@ class AdminFrameGrabber:
                             self.event = asyncio.Event()
                             ev.set()
                         del buf[:last_end + 2]
-                    elif len(buf) > 512 * 1024:
+                    elif len(buf) > 1024 * 1024:
                         buf.clear()
             except asyncio.CancelledError:
                 break
@@ -1338,6 +1337,9 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 if target == "engine":
                     chosen_path = os.path.join(bdir, "config", "corz-autobuilder", "engine_debug.log")
                     dl_name = f"{bot_id or 'bot'}-engine-debug.log"
+                elif target in ("placement", "rejections"):
+                    chosen_path = os.path.join(bdir, "config", "corz-autobuilder", "placement-debug-latest.log")
+                    dl_name = f"{bot_id or 'bot'}-placement-rejections.log" if target == "rejections" else f"{bot_id or 'bot'}-placement-debug.log"
                 elif target == "stdout":
                     chosen_path = os.path.join(bdir, "logs", "stdout.log")
                     dl_name = f"{bot_id or 'bot'}-stdout.log"
@@ -1354,6 +1356,29 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                     with open(chosen_path, "r", encoding="utf-8", errors="replace") as fh:
                         all_l = fh.read().splitlines()
                     total_lines = len(all_l)
+                    if target == "rejections":
+                        import re as _re_rej
+                        keep_markers = (
+                            "CORZ DEEP PLACEMENT", "player=", "profile=", "===",
+                            "VERDICT=REJECTED", "VERDICT=CONFIRMED_WRONG_STATE",
+                            "SERVER_THROTTLE", "ADAPTIVE_SLOWDOWN", "EVENT:",
+                            "ROLLING_STATS", "STASH_LOOP_STAGE",
+                        )
+                        rej_ids: set[str] = set()
+                        for ln in all_l:
+                            if "VERDICT=REJECTED" in ln or "VERDICT=CONFIRMED_WRONG_STATE" in ln:
+                                m = _re_rej.search(r"#(\d+)\b", ln)
+                                if m:
+                                    rej_ids.add(m.group(1))
+                        filtered_rej: list[str] = []
+                        for ln in all_l:
+                            if any(km in ln for km in keep_markers):
+                                filtered_rej.append(ln)
+                            elif " CLICK " in ln:
+                                m = _re_rej.search(r"#(\d+)\b", ln)
+                                if m and m.group(1) in rej_ids:
+                                    filtered_rej.append(ln)
+                        all_l = filtered_rej
                     if flt:
                         all_l = [ln for ln in all_l if flt in ln.lower()]
                     text_lines = all_l[-max_lines:]

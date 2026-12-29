@@ -1427,8 +1427,10 @@ tr.row-susp td { opacity: 0.65; }
       </div>
       <div class="inline-row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
         <select id="engLogBot" style="max-width:220px" onchange="fetchAdminEngineLogs()"></select>
-        <select id="engLogTarget" style="max-width:190px" onchange="fetchAdminEngineLogs()">
+        <select id="engLogTarget" style="max-width:230px" onchange="fetchAdminEngineLogs()">
           <option value="engine">engine_debug.log (structured)</option>
+          <option value="rejections">Placement Rejections (filtered)</option>
+          <option value="placement">placement-debug-latest.log</option>
           <option value="latest">latest.log (MC client)</option>
           <option value="stdout">stdout.log (JVM)</option>
           <option value="paper">Paper Server latest.log</option>
@@ -1438,9 +1440,13 @@ tr.row-susp td { opacity: 0.65; }
         <label class="muted" style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="engLogAuto" onchange="toggleEngineLogAuto()"> Auto 3s</label>
         <button class="ghost sm" onclick="copyEngineLogs()">Copy All</button>
         <button class="ghost sm" onclick="downloadEngineLogs()">Download .log</button>
+        <button class="primary sm" onclick="downloadPlacementRejections()">Download Rejections</button>
       </div>
       <div class="inline-row" style="flex-wrap:wrap;gap:5px;margin-bottom:8px">
         <button class="ghost xs" onclick="setEngineLogFilter('')">ALL</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('VERDICT=REJECTED')">REJECTED</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('THROTTLE')">THROTTLE</button>
+        <button class="ghost xs" onclick="setEngineLogFilter('ROLLING_STATS')">STATS</button>
         <button class="ghost xs" onclick="setEngineLogFilter('[ORDER')">[ORDER]</button>
         <button class="ghost xs" onclick="setEngineLogFilter('[SHOP')">[SHOP]</button>
         <button class="ghost xs" onclick="setEngineLogFilter('[STASH]')">[STASH]</button>
@@ -1467,7 +1473,7 @@ tr.row-susp td { opacity: 0.65; }
         <div id="admVisualTitle" class="pair-meta" style="margin-bottom:6px"></div>
         <div class="screen-wrap" style="max-width:720px">
           <div id="admVisualFpsHud" class="fps-hud"></div>
-          <img id="admVisualImg" style="max-width:720px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:#05070c;display:block" />
+          <img id="admVisualImg" style="max-width:960px;width:100%;aspect-ratio:16/9;object-fit:contain;border-radius:12px;border:1px solid var(--border);background:#05070c;display:block" />
         </div>
       </div>
     </div>
@@ -1781,7 +1787,7 @@ tr.row-susp td { opacity: 0.65; }
 
 <!-- ==================== PUBLIC LIVE SCREEN MODAL ==================== -->
 <div id="liveScreenModal" class="modal-bg">
-  <div class="modal" style="max-width:790px">
+  <div class="modal" style="max-width:960px">
     <div class="modal-head">
       <h3 id="pubScreenTitle" style="margin:0"><img class="mc-icon" src="https://mc.nerothe.com/img/1.21.4/minecraft_ender_eye.png" width="20" height="20" alt="" /> Live Bot Screen</h3>
       <button class="stop-btn sm" onclick="closePublicViewer()">Close Screen</button>
@@ -2848,7 +2854,10 @@ function renderPairDetail(p) {
   const resumeBtn = (!p.active && (p.has_checkpoint || prog.built > 0))
     ? `<button class="start-btn sm" style="width:100%" onclick="resumePair('${esc(p.id)}')">Resume Saved Checkpoint</button>`
     : '';
-  document.getElementById('pdProcStack').innerHTML = `<div class="proc-row">${launchBtn}${basicsBtn}</div>${resumeBtn}`;
+  const rejRow = (currentRole === 'admin' && (lBot?.id || wBot?.id))
+    ? `<div class="proc-row" style="margin-top:4px">${lBot?.id ? `<button class="ghost xs" onclick="downloadPlacementRejections('${esc(lBot.id)}')">Leader Rejections .log</button>` : ''}${wBot?.id ? `<button class="ghost xs" onclick="downloadPlacementRejections('${esc(wBot.id)}')">Worker Rejections .log</button>` : ''}</div>`
+    : '';
+  document.getElementById('pdProcStack').innerHTML = `<div class="proc-row">${launchBtn}${basicsBtn}</div>${resumeBtn}${rejRow}`;
 
   // Command Centre Labels & Trusted TP
   document.getElementById('cmdTgtLeader').textContent = `Leader (${lBot?.username || '—'})`;
@@ -3773,6 +3782,11 @@ function downloadEngineLogs() {
   const target = document.getElementById('engLogTarget')?.value || 'engine';
   const flt = document.getElementById('engLogFilter')?.value || '';
   const url = `/api/admin/engine-logs?bot_id=${encodeURIComponent(botId)}&target=${encodeURIComponent(target)}&filter=${encodeURIComponent(flt)}&lines=5000&download=1`;
+  window.open(url, '_blank');
+}
+function downloadPlacementRejections(explicitBotId) {
+  const botId = explicitBotId || document.getElementById('engLogBot')?.value || '';
+  const url = `/api/admin/engine-logs?bot_id=${encodeURIComponent(botId)}&target=rejections&lines=5000&download=1`;
   window.open(url, '_blank');
 }
 async function fetchAdminEngineLogs() {
