@@ -1435,16 +1435,20 @@ class BotManager:
         w_wd = (w_sum or {}).get("watchdog") or {"code": "IDLE", "label": "IDLE", "severity": "neutral", "alert": False, "reason": ""}
         pair_wd = l_wd if (l_wd.get("alert") or not w_wd.get("alert")) else w_wd
 
+        solo_mode = bool(p.get("solo_mode", False))
+        solo_bot_key = "worker" if str(p.get("solo_bot") or "leader").lower() == "worker" else "leader"
+        active_sum = w_sum if (solo_mode and solo_bot_key == "worker") else l_sum
+        active_st = (active_sum or {}).get("engine_status") or {}
         l_st = (l_sum or {}).get("engine_status") or {}
         w_st = (w_sum or {}).get("engine_status") or {}
-        built = int(l_st.get("built") or 0)
-        total = int(l_st.get("total") or 0)
+        built = int(active_st.get("built") or l_st.get("built") or 0)
+        total = int(active_st.get("total") or l_st.get("total") or 0)
         pct = round((built * 100.0 / total), 1) if total > 0 else 0.0
-        rel_y = int(l_st.get("relY") or 0)
+        rel_y = int(active_st.get("relY") or l_st.get("relY") or 0)
 
         active = bool(
-            (l_st.get("group_state") not in (None, "", "IDLE", "COMPLETE", "AREA_TOO_SMALL", "LOW_BALANCE", "ERROR"))
-            or l_st.get("enabled")
+            (active_st.get("group_state") not in (None, "", "IDLE", "COMPLETE", "AREA_TOO_SMALL", "LOW_BALANCE", "ERROR"))
+            or active_st.get("enabled")
         )
         l_running = bool((l_sum or {}).get("running"))
         w_running = bool((w_sum or {}).get("running"))
@@ -1455,11 +1459,13 @@ class BotManager:
             "name": p.get("name") or p["id"],
             "leader_id": p.get("leader_id") or "",
             "worker_id": p.get("worker_id") or "",
+            "solo_mode": solo_mode,
+            "solo_bot": solo_bot_key,
             "multibot_port": int(p.get("multibot_port") or BASE_MULTIBOT_PORT),
             "schematic": p.get("schematic") or self._pick_default_schematic(),
             "settings": dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {})),
             "trusted_players": list(p.get("trusted_players") or []),
-            "basics": l_st.get("basics") or {},
+            "basics": active_st.get("basics") or l_st.get("basics") or {},
             "has_checkpoint": bool(l_st.get("has_checkpoint") or w_st.get("has_checkpoint")),
             "created_at": p.get("created_at", 0),
             "active": active,
@@ -1467,14 +1473,60 @@ class BotManager:
             "bots_all_running": l_running and w_running,
             "bots_online": l_online or w_online,
             "bots_all_online": l_online and w_online,
-            "group_state": str(l_st.get("group_state") or "IDLE"),
-            "detail": str(l_st.get("detail") or pair_wd.get("reason") or "Ready"),
-            "area_fit": l_st.get("area_fit"),
-            "procurement": l_st.get("procurement"),
+            "group_state": str(active_st.get("group_state") or "IDLE"),
+            "detail": str(active_st.get("detail") or pair_wd.get("reason") or "Ready"),
+            "area_fit": active_st.get("area_fit"),
+            "procurement": active_st.get("procurement"),
+            "inventory_state_leader": self._read_bot_inventory_state(l_bot, l_st),
+            "inventory_state_worker": self._read_bot_inventory_state(w_bot, w_st),
             "progress": {"built": built, "total": total, "pct": pct, "layer": max(1, min(30, rel_y + 1))},
             "watchdog": pair_wd,
             "leader": l_sum,
             "worker": w_sum,
+        }
+
+    def _read_bot_inventory_state(self, bot: Optional["BotInstance"], st: dict[str, Any]) -> dict[str, Any]:
+        """Returns zero-packet live /order, /shop, chest, homes & player inventory state from status.json or checkpoint v2 on disk."""
+        live = st.get("inventory_state")
+        if isinstance(live, dict) and live:
+            return live
+        if bot is None:
+            return {}
+        cp_path = os.path.join(bot.game_dir, "config", "corz-autobuilder", "farm_checkpoint.json")
+        if not os.path.isfile(cp_path):
+            return {}
+        try:
+            cp = json.load(open(cp_path, "r", encoding="utf-8"))
+        except Exception:
+            return {}
+        homes = cp.get("homes") or {}
+        cm = cp.get("chest_memory") or {}
+        sm = cp.get("shop_memory") or {}
+        om = cp.get("order_memory") or {}
+        strip_ns = lambda k: k.split(":", 1)[1] if ":" in str(k) else str(k)
+        return {
+            "offline_fallback": True,
+            "role": cp.get("role", ""),
+            "expect_worker": cp.get("expect_worker", True),
+            "leader_prep_complete": cp.get("leader_prep_complete", False),
+            "worker_orders_created": cp.get("worker_orders_created", False),
+            "worker_stash_synced": cp.get("worker_stash_synced", False),
+            "order_filter_most_per_item": bool(om.get("filter_most_per_item_set")),
+            "home1_set": bool(homes.get("home1_set")),
+            "home1_pos": f"{homes['home1_x']},{homes['home1_y']},{homes['home1_z']}" if "home1_x" in homes else "",
+            "home2_set": bool(homes.get("home2_set")),
+            "home2_pos": f"{homes['home2_x']},{homes['home2_y']},{homes['home2_z']}" if "home2_x" in homes else "",
+            "home_limit_hit": bool(homes.get("home_limit_hit")),
+            "player_inv": {},
+            "chest_count": len(cm.get("chests") or []),
+            "chest_full_scan": bool(cm.get("full_scan_complete")),
+            "chest_scanned_ms": cm.get("scanned_at_ms", 0),
+            "chest_items": {strip_ns(k): v for k, v in (cm.get("total_items") or {}).items()},
+            "orders_active": {strip_ns(k): v for k, v in (om.get("active_items") or {}).items()},
+            "shop_configured": [strip_ns(k) for k in (sm.get("configured_items") or {}).keys()],
+            "shop_absent": [strip_ns(k) for k in (sm.get("confirmed_absent_items") or [])],
+            "missing_shop": [],
+            "missing_order": [],
         }
 
     async def create_pair(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -1636,8 +1688,20 @@ class BotManager:
         if pair_id not in self.pairs:
             raise KeyError(f"Farm Group not found: {pair_id}")
         p = self.pairs[pair_id]
+        solo_mode = bool(p.get("solo_mode", False))
+        solo_bot_key = "worker" if str(p.get("solo_bot") or "leader").lower() == "worker" else "leader"
         l_bot = self.bots.get(p.get("leader_id") or "")
         w_bot = self.bots.get(p.get("worker_id") or "")
+        if solo_mode:
+            target = w_bot if solo_bot_key == "worker" else l_bot
+            if not target:
+                raise ValueError(f"Selected Solo bot ({solo_bot_key}) is missing.")
+            if target.suspended:
+                raise ValueError(f"Instance '{target.username}' is suspended by Admin — resume it first.")
+            target.clear_panel_cmd()
+            if not target.running:
+                await target.start()
+            return {"ok": True, "action": "launch", "solo_mode": True, "solo_bot": solo_bot_key, "pair": self.build_pair_summary(pair_id)}
         if not l_bot or not w_bot:
             raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
         if l_bot.suspended:
@@ -1658,8 +1722,40 @@ class BotManager:
         if pair_id not in self.pairs:
             raise KeyError(f"Farm Group not found: {pair_id}")
         p = self.pairs[pair_id]
+        solo_mode = bool(p.get("solo_mode", False))
+        solo_bot_key = "worker" if str(p.get("solo_bot") or "leader").lower() == "worker" else "leader"
         l_bot = self.bots.get(p.get("leader_id") or "")
         w_bot = self.bots.get(p.get("worker_id") or "")
+        port = int(p.get("multibot_port") or BASE_MULTIBOT_PORT)
+        settings = dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {}))
+        settings["multi_bot_port"] = port
+        eff_trusted = self._pair_effective_trusted(p)
+
+        if solo_mode:
+            target = w_bot if solo_bot_key == "worker" else l_bot
+            if not target:
+                raise ValueError(f"Selected Solo bot ({solo_bot_key}) is missing.")
+            if target.suspended:
+                raise ValueError(f"Instance '{target.username}' is suspended by Admin — resume it first.")
+            if not target.running:
+                await target.start()
+            target.write_panel_cmd({"action": "set_solo_mode", "enabled": True, "role": "leader"})
+            target.write_panel_cmd({
+                "action": "start_farm_leader",
+                "schematic": p.get("schematic") or self._pick_default_schematic(),
+                "skip_procurement": bool(settings.get("skip_procurement", False)),
+                "fast_shop": bool(settings.get("fast_shop", False)),
+                "expect_worker": False,
+                "order_max_price": int(settings.get("order_max_price", 50000)),
+                "order_outbid": int(settings.get("order_outbid", 1)),
+                "max_shop_confirm_price": int(settings.get("max_shop_confirm_price", 5000000)),
+                "port": port,
+                "trusted_players": eff_trusted,
+                "partner": "",
+                "settings": settings,
+            })
+            return {"ok": True, "action": "start", "solo_mode": True, "solo_bot": solo_bot_key, "pair": self.build_pair_summary(pair_id)}
+
         if not l_bot or not w_bot:
             raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
         if l_bot.suspended:
@@ -1667,17 +1763,12 @@ class BotManager:
         if w_bot.suspended:
             raise ValueError(f"Worker instance '{w_bot.username}' is suspended by Admin — resume it first.")
 
-        port = int(p.get("multibot_port") or BASE_MULTIBOT_PORT)
-        settings = dict(DEFAULT_PAIR_SETTINGS, **(p.get("settings") or {}))
-        settings["multi_bot_port"] = port
-
         # Ensure both bots are launched if not already running
         if not l_bot.running:
             await l_bot.start()
         if not w_bot.running:
             await w_bot.start()
 
-        eff_trusted = self._pair_effective_trusted(p)
         # Write zero-chat-leak atomic FIFO panel_cmd directly to both JVMs!
         l_bot.write_panel_cmd({
             "action": "start_farm_leader",
@@ -1709,12 +1800,25 @@ class BotManager:
         return {"ok": True, "action": "start", "pair": self.build_pair_summary(pair_id)}
 
     async def do_basics_pair(self, pair_id: str) -> dict[str, Any]:
-        """Runs /settings Basics (Mob Spawns OFF, Phantom OFF, Night Vision ON, Teleport Confirm Menus OFF) on both bots."""
+        """Runs /settings Basics (Mob Spawns OFF, Phantom OFF, Night Vision ON, Teleport Confirm Menus OFF) on both bots (or Solo bot only)."""
         if pair_id not in self.pairs:
             raise KeyError(f"Farm Group not found: {pair_id}")
         p = self.pairs[pair_id]
+        solo_mode = bool(p.get("solo_mode", False))
+        solo_bot_key = "worker" if str(p.get("solo_bot") or "leader").lower() == "worker" else "leader"
         l_bot = self.bots.get(p.get("leader_id") or "")
         w_bot = self.bots.get(p.get("worker_id") or "")
+        eff_trusted = self._pair_effective_trusted(p)
+        if solo_mode:
+            target = w_bot if solo_bot_key == "worker" else l_bot
+            if not target:
+                raise ValueError(f"Selected Solo bot ({solo_bot_key}) is missing.")
+            if target.suspended:
+                raise ValueError(f"Instance '{target.username}' is suspended by Admin.")
+            if not target.running:
+                await target.start()
+            target.write_panel_cmd({"action": "do_basics", "trusted_players": eff_trusted, "partner": ""})
+            return {"ok": True, "action": "basics", "solo_mode": True, "solo_bot": solo_bot_key, "pair": self.build_pair_summary(pair_id)}
         if not l_bot or not w_bot:
             raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
         if l_bot.suspended or w_bot.suspended:
@@ -1723,18 +1827,36 @@ class BotManager:
             await l_bot.start()
         if not w_bot.running:
             await w_bot.start()
-        eff_trusted = self._pair_effective_trusted(p)
         l_bot.write_panel_cmd({"action": "do_basics", "trusted_players": eff_trusted, "partner": w_bot.username})
         w_bot.write_panel_cmd({"action": "do_basics", "trusted_players": eff_trusted, "partner": l_bot.username})
         return {"ok": True, "action": "basics", "pair": self.build_pair_summary(pair_id)}
 
     async def resume_pair(self, pair_id: str) -> dict[str, Any]:
-        """Resumes both bots from their saved farm_checkpoint.json / last state without rebuilding stash chests."""
+        """Resumes both bots (or the surviving Solo bot when solo_mode=True) from saved farm_checkpoint.json v2."""
         if pair_id not in self.pairs:
             raise KeyError(f"Farm Group not found: {pair_id}")
         p = self.pairs[pair_id]
+        solo_mode = bool(p.get("solo_mode", False))
+        solo_bot_key = "worker" if str(p.get("solo_bot") or "leader").lower() == "worker" else "leader"
         l_bot = self.bots.get(p.get("leader_id") or "")
         w_bot = self.bots.get(p.get("worker_id") or "")
+        eff_trusted = self._pair_effective_trusted(p)
+        if solo_mode:
+            target = w_bot if solo_bot_key == "worker" else l_bot
+            if not target:
+                raise ValueError(f"Selected Solo bot ({solo_bot_key}) is missing.")
+            if target.suspended:
+                raise ValueError(f"Instance '{target.username}' is suspended by Admin.")
+            if not target.running:
+                await target.start()
+            target.write_panel_cmd({
+                "action": "resume_farm",
+                "expect_worker": False,
+                "force_role": "leader",
+                "trusted_players": eff_trusted,
+                "partner": "",
+            })
+            return {"ok": True, "action": "resume", "solo_mode": True, "solo_bot": solo_bot_key, "pair": self.build_pair_summary(pair_id)}
         if not l_bot or not w_bot:
             raise ValueError("Farm Group must have both Leader and Worker bots assigned.")
         if l_bot.suspended or w_bot.suspended:
@@ -1743,10 +1865,79 @@ class BotManager:
             await l_bot.start()
         if not w_bot.running:
             await w_bot.start()
-        eff_trusted = self._pair_effective_trusted(p)
-        l_bot.write_panel_cmd({"action": "resume_farm", "trusted_players": eff_trusted, "partner": w_bot.username})
-        w_bot.write_panel_cmd({"action": "resume_farm", "trusted_players": eff_trusted, "partner": l_bot.username})
+        l_bot.write_panel_cmd({"action": "resume_farm", "expect_worker": True, "force_role": "leader", "trusted_players": eff_trusted, "partner": w_bot.username})
+        w_bot.write_panel_cmd({"action": "resume_farm", "expect_worker": True, "force_role": "worker", "trusted_players": eff_trusted, "partner": l_bot.username})
         return {"ok": True, "action": "resume", "pair": self.build_pair_summary(pair_id)}
+
+    async def set_pair_solo_mode(self, pair_id: str, enabled: bool, bot_key: str = "leader") -> dict[str, Any]:
+        """Toggles Single-Bot (Solo) Mode ON/OFF so either Leader OR Worker can continue alone when a partner SSID expires."""
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        key = "worker" if str(bot_key or "leader").lower() == "worker" else "leader"
+        p["solo_mode"] = bool(enabled)
+        p["solo_bot"] = key
+        self._save_pairs_json()
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        if enabled:
+            target = w_bot if key == "worker" else l_bot
+            if target and target.running:
+                target.write_panel_cmd({"action": "set_solo_mode", "enabled": True, "role": "leader"})
+        else:
+            if l_bot and l_bot.running:
+                l_bot.write_panel_cmd({"action": "set_solo_mode", "enabled": False, "role": "leader"})
+            if w_bot and w_bot.running:
+                w_bot.write_panel_cmd({"action": "set_solo_mode", "enabled": False, "role": "worker"})
+        return {"ok": True, "solo_mode": bool(enabled), "solo_bot": key, "pair": self.build_pair_summary(pair_id)}
+
+    async def reset_pair_worker(self, pair_id: str, hard_wipe: bool = False) -> dict[str, Any]:
+        """Switches Worker back from Solo mode to its initial Worker role while KEEPING all saved /order, /shop, /home 1 & chest memory."""
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        if not w_bot:
+            raise ValueError("Farm Group has no Worker bot assigned.")
+        # Exit Solo Worker mode back to 2-Bot Pair cleanly
+        if p.get("solo_mode") and str(p.get("solo_bot") or "").lower() == "worker":
+            p["solo_mode"] = False
+            p["solo_bot"] = "leader"
+            self._save_pairs_json()
+        if hard_wipe:
+            cp_path = os.path.join(w_bot.game_dir, "config", "corz-autobuilder", "farm_checkpoint.json")
+            try:
+                if os.path.isfile(cp_path):
+                    os.remove(cp_path)
+            except OSError:
+                pass
+        if w_bot.running:
+            w_bot.write_panel_cmd({"action": "reset_worker", "role": "worker", "hard_wipe": bool(hard_wipe)})
+        return {"ok": True, "action": "reset_worker", "hard_wipe": bool(hard_wipe), "pair": self.build_pair_summary(pair_id)}
+
+    async def find_stash_pair(self, pair_id: str) -> dict[str, Any]:
+        """Forces active Leader (or promoted Solo Worker) to find existing stash chest ring (+/-128b), set /home 1, and audit chest contents WITHOUT buying or placing."""
+        if pair_id not in self.pairs:
+            raise KeyError(f"Farm Group not found: {pair_id}")
+        p = self.pairs[pair_id]
+        solo_mode = bool(p.get("solo_mode", False))
+        solo_bot_key = "worker" if str(p.get("solo_bot") or "leader").lower() == "worker" else "leader"
+        l_bot = self.bots.get(p.get("leader_id") or "")
+        w_bot = self.bots.get(p.get("worker_id") or "")
+        target = (w_bot if solo_bot_key == "worker" else l_bot) if solo_mode else l_bot
+        if not target:
+            raise ValueError("Farm Group must have an active Leader/Solo bot assigned.")
+        if target.suspended:
+            raise ValueError(f"Instance '{target.username}' is suspended by Admin.")
+        if not target.running:
+            await target.start()
+        eff_trusted = self._pair_effective_trusted(p)
+        target.write_panel_cmd({
+            "action": "find_scan_stash",
+            "trusted_players": eff_trusted,
+            "partner": "" if solo_mode else (w_bot.username if w_bot else ""),
+        })
+        return {"ok": True, "action": "find_scan_stash", "pair": self.build_pair_summary(pair_id)}
 
     async def stop_pair(self, pair_id: str, stop_processes: bool = False) -> dict[str, Any]:
         if pair_id not in self.pairs:

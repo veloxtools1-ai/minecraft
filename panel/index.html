@@ -1160,6 +1160,23 @@ tr.row-susp td { opacity: 0.65; }
                 <div style="color:var(--muted)">Ready — commands dispatch in 1 game tick (50ms) with TCP_NODELAY.</div>
               </div>
             </div>
+
+            <!-- ZERO-PACKET LIVE /ORDER, /SHOP, CHEST & INVENTORY STATE -->
+            <div class="cmd-centre" style="margin-top:14px">
+              <div class="cmd-head">
+                <h3 class="mc-heading">
+                  <img class="mc-icon" src="https://mc.nerothe.com/img/1.21.4/minecraft_chest.png" width="20" height="20" alt="" />
+                  Live Order, Shop &amp; Stash State <span style="font-size:11px;font-weight:400;color:var(--muted)">(0 packets · never opens GUIs)</span>
+                </h3>
+                <div class="target-pills">
+                  <button class="target-pill active" id="memTabLeader" onclick="setMemTab('leader')">Leader</button>
+                  <button class="target-pill" id="memTabWorker" onclick="setMemTab('worker')">Worker</button>
+                </div>
+              </div>
+              <div id="pdInvStateBody" style="font-size:12px;display:grid;gap:10px;padding:4px 2px">
+                <div style="color:var(--muted)">Waiting for bot status / checkpoint...</div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -2847,23 +2864,91 @@ function renderPairDetail(p) {
   document.getElementById('pdProgBar').style.width = `${Math.min(100, prog.pct)}%`;
 
   // Procedure Controls
-  const launchBtn = !p.bots_all_running
-    ? `<button class="primary sm" onclick="launchPair('${esc(p.id)}')">1. Launch Bots</button>`
-    : `<button class="ghost sm" onclick="disconnectPair('${esc(p.id)}')">Disconnect Both</button>`;
-  const basicsBtn = `<button class="ghost sm" title="Configures /settings + clears /shop Edit Stick" onclick="doBasicsPair('${esc(p.id)}')">2. Do Basics</button>`;
+  const soloMode = !!p.solo_mode;
+  const soloBot = p.solo_bot === 'worker' ? 'worker' : 'leader';
+  const modeRow = `<div class="proc-row" style="gap:4px">
+    <button class="${!soloMode ? 'primary' : 'ghost'} xs" style="flex:1" onclick="setPairSolo('${esc(p.id)}',false,'leader')" title="Normal 2-bot Leader + Worker mode">2-Bot Pair</button>
+    <button class="${soloMode && soloBot==='leader' ? 'primary' : 'ghost'} xs" style="flex:1" onclick="setPairSolo('${esc(p.id)}',true,'leader')" title="Run 100% solo on Leader when Worker SSID expires">Solo Leader</button>
+    <button class="${soloMode && soloBot==='worker' ? 'primary' : 'ghost'} xs" style="flex:1" onclick="setPairSolo('${esc(p.id)}',true,'worker')" title="Promote Worker to build 100% solo when Leader SSID expires">Solo Worker</button>
+  </div>`;
+  const launchBtn = (soloMode ? (soloBot === 'worker' ? !wBot?.running : !lBot?.running) : !p.bots_all_running)
+    ? `<button class="primary sm" onclick="launchPair('${esc(p.id)}')">1. Launch ${soloMode ? 'Solo' : 'Bots'}</button>`
+    : `<button class="ghost sm" onclick="disconnectPair('${esc(p.id)}')">Disconnect ${soloMode ? 'Bot' : 'Both'}</button>`;
+  const basicsBtn = `<button class="ghost sm" title="Configures /settings + keeps build items in /shop" onclick="doBasicsPair('${esc(p.id)}')">2. Do Basics</button>`;
+  const findStashBtn = `<div class="proc-row" style="gap:4px">
+    <button class="ghost sm" style="flex:1.4" title="Forces active bot to find existing chest ring (±128b), set /home 1 & scan chest contents — NO buying, NO placing" onclick="findStashPair('${esc(p.id)}')">Find &amp; Scan Stash</button>
+    <button class="ghost sm" style="flex:1" title="Switches Worker back from Solo to its initial Worker role — keeps all /order, /shop, /home 1 & chest memory" onclick="resetWorkerPair('${esc(p.id)}')">Back to Worker</button>
+  </div>`;
   const resumeBtn = (!p.active && (p.has_checkpoint || prog.built > 0))
-    ? `<button class="start-btn sm" style="width:100%" onclick="resumePair('${esc(p.id)}')">Resume Saved Checkpoint</button>`
+    ? `<button class="start-btn sm" style="width:100%" onclick="resumePair('${esc(p.id)}')">Resume ${soloMode ? 'Solo (' + esc(soloBot) + ')' : 'Saved Checkpoint'}</button>`
     : '';
   const rejRow = (currentRole === 'admin' && (lBot?.id || wBot?.id))
     ? `<div class="proc-row" style="margin-top:4px">${lBot?.id ? `<button class="ghost xs" onclick="downloadPlacementRejections('${esc(lBot.id)}')">Leader Rejections .log</button>` : ''}${wBot?.id ? `<button class="ghost xs" onclick="downloadPlacementRejections('${esc(wBot.id)}')">Worker Rejections .log</button>` : ''}</div>`
     : '';
-  document.getElementById('pdProcStack').innerHTML = `<div class="proc-row">${launchBtn}${basicsBtn}</div>${resumeBtn}${rejRow}`;
+  document.getElementById('pdProcStack').innerHTML = `${modeRow}<div class="proc-row">${launchBtn}${basicsBtn}</div>${findStashBtn}${resumeBtn}${rejRow}`;
 
   // Command Centre Labels & Trusted TP
   document.getElementById('cmdTgtLeader').textContent = `Leader (${lBot?.username || '—'})`;
   document.getElementById('cmdTgtWorker').textContent = `Worker (${wBot?.username || '—'})`;
   const tList = [lBot?.username, wBot?.username, ...(p.trusted_players || [])].filter(Boolean).join(', ');
   document.getElementById('pdTrustedListLine').innerHTML = `Trusted TP: <strong>${esc(tList)}</strong>`;
+  renderPairMemoryPanel(p);
+}
+
+let memTab = 'leader';
+function setMemTab(who) {
+  memTab = who === 'worker' ? 'worker' : 'leader';
+  document.getElementById('memTabLeader').classList.toggle('active', memTab === 'leader');
+  document.getElementById('memTabWorker').classList.toggle('active', memTab === 'worker');
+  const p = pairsCache.find(x => x.id === selectedPairId);
+  if (p) renderPairMemoryPanel(p);
+}
+
+function renderPairMemoryPanel(p) {
+  const el = document.getElementById('pdInvStateBody');
+  if (!el) return;
+  const st = (memTab === 'worker' ? p.inventory_state_worker : p.inventory_state_leader) || {};
+  if (!st || !Object.keys(st).length) {
+    el.innerHTML = `<div style="color:var(--muted)">No live status or checkpoint saved yet for ${esc(memTab)}.</div>`;
+    return;
+  }
+  const srcTag = st.offline_fallback ? '<span class="badge warn">SAVED CHECKPOINT</span>' : '<span class="badge ok">LIVE MEMORY</span>';
+  const h1 = st.home1_set ? `<span class="badge ok">/home 1: ${esc(st.home1_pos || 'SET')}</span>` : `<span class="badge">no /home 1</span>`;
+  const h2 = st.home_limit_hit ? `<span class="badge warn">/home 2: LIMIT HIT</span>` : (st.home2_set ? `<span class="badge ok">/home 2: ${esc(st.home2_pos || 'SET')}</span>` : `<span class="badge">no /home 2</span>`);
+  const flt = st.order_filter_most_per_item ? `<span class="badge ok">/order: Most Per Item</span>` : `<span class="badge">filter unverified</span>`;
+  const ordEntries = Object.entries(st.orders_active || {});
+  const missOrd = st.missing_order || [];
+  const missShop = st.missing_shop || [];
+  const shopCfg = st.shop_configured || [];
+  const chestEntries = Object.entries(st.chest_items || {}).sort((a,b) => b[1] - a[1]);
+  const pInvEntries = Object.entries(st.player_inv || {}).sort((a,b) => b[1] - a[1]);
+  const pill = (txt, cls='') => `<span style="display:inline-block;padding:2px 7px;margin:2px;border-radius:6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);font-family:var(--font-mono);font-size:11px;${cls}">${txt}</span>`;
+  const ordHtml = ordEntries.length
+    ? ordEntries.map(([k,v]) => pill(`${esc(k)}: <b>${(v.qty||0).toLocaleString()}</b>${v.price ? ' @$'+v.price : ''}`, 'border-color:rgba(52,211,153,.35)')).join('')
+    : '<span style="color:var(--muted)">No active /order recorded yet</span>';
+  const missOrdHtml = missOrd.length
+    ? `<div style="margin-top:4px;color:#fbbf24">Missing Orders: ${missOrd.map(m => pill(`${esc(m.item)} (${m.have}/${m.need})`, 'border-color:rgba(251,191,36,.4)')).join('')}</div>`
+    : '';
+  const missShopHtml = missShop.length
+    ? missShop.slice(0, 24).map(m => pill(`${esc(m.item)}: <b>${m.have}/${m.need}</b> (-${m.missing})`, 'border-color:rgba(248,113,113,.38)')).join('')
+    : `<span style="color:var(--muted)">${shopCfg.length ? '0 missing (or build already running)' : 'No manifest active yet'}</span>`;
+  const shopCfgHtml = shopCfg.length
+    ? shopCfg.slice(0, 45).map(k => pill(esc(k))).join('')
+    : '<span style="color:var(--muted)">None cached yet</span>';
+  const chestTotal = chestEntries.reduce((s, [,v]) => s + (+v || 0), 0);
+  const chestHtml = chestEntries.length
+    ? chestEntries.slice(0, 24).map(([k,v]) => pill(`${esc(k)}: <b>${(+v).toLocaleString()}</b>`)).join('')
+    : '<span style="color:var(--muted)">0 chest items cached — click Find &amp; Scan Stash</span>';
+  const pInvHtml = pInvEntries.length
+    ? pInvEntries.slice(0, 20).map(([k,v]) => pill(`${esc(k)} ×${v}`)).join('')
+    : '<span style="color:var(--muted)">Offline / empty</span>';
+  el.innerHTML = `
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">${srcTag} <span class="badge">${esc(st.role || memTab)}</span> ${h1} ${h2} ${flt}</div>
+    <div><strong>Active /order (${ordEntries.length}):</strong><div style="margin-top:3px">${ordHtml}</div>${missOrdHtml}</div>
+    <div><strong>Missing /shop items (${missShop.length}):</strong><div style="margin-top:3px">${missShopHtml}</div></div>
+    <div><strong>/shop Quick Buy slots remembered (${shopCfg.length}/45):</strong><div style="margin-top:3px">${shopCfgHtml}</div></div>
+    <div><strong>Stash Chests (${st.chest_count || 0} chests · ${chestTotal.toLocaleString()} items${st.chest_full_scan ? ' · FULL' : ''}):</strong><div style="margin-top:3px">${chestHtml}</div></div>
+    <div><strong>Bot 36-Slot Inventory (live):</strong><div style="margin-top:3px">${pInvHtml}</div></div>`;
 }
 
 function toggleCenterPower() {
@@ -3047,6 +3132,30 @@ async function resumePair(id) {
   showToast('Resuming Farm Group from checkpoint...');
   try { await api(`/api/pairs/${encodeURIComponent(id)}/resume`, { method: 'POST', body: '{}' }); await refreshAll(true); }
   catch (e) { showToast('Resume error: ' + e.message); }
+}
+
+async function findStashPair(id) {
+  showToast('Forcing active bot to find & scan existing stash (no buying / no placing)...');
+  try { await api(`/api/pairs/${encodeURIComponent(id)}/find-stash`, { method: 'POST', body: '{}' }); await refreshAll(true); }
+  catch (e) { showToast('Find Stash error: ' + e.message); }
+}
+
+async function setPairSolo(id, enabled, botKey) {
+  const label = enabled ? `Solo Mode (${botKey === 'worker' ? 'Worker promoted to Leader' : 'Leader only'})` : '2-Bot Pair Mode (Leader + Worker)';
+  showToast(`Switching to ${label}...`);
+  try {
+    await api(`/api/pairs/${encodeURIComponent(id)}/solo`, { method: 'POST', body: JSON.stringify({ enabled, bot: botKey }) });
+    showToast(`${label} active!`);
+    await refreshAll(true);
+  } catch (e) { showToast('Mode switch error: ' + e.message); }
+}
+
+async function resetWorkerPair(id) {
+  try {
+    await api(`/api/pairs/${encodeURIComponent(id)}/reset-worker`, { method: 'POST', body: '{}' });
+    showToast('Switched back to initial Worker mode (all saved memory kept!).');
+    await refreshAll(true);
+  } catch (e) { showToast('Back to Worker error: ' + e.message); }
 }
 
 async function editTrustedPrompt(id) {

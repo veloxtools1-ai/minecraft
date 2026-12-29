@@ -1881,6 +1881,31 @@ async def handle_http_client(reader: asyncio.StreamReader, writer: asyncio.Strea
                 except Exception as exc:
                     await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
                 return
+            if method == "POST" and act == "find-stash":
+                try:
+                    res = await MANAGER.find_stash_pair(pid)
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
+                return
+            if method == "POST" and act == "solo":
+                try:
+                    data = json.loads(body.decode("utf-8") or "{}") if body else {}
+                    enabled = bool(data.get("enabled", True))
+                    bot_key = str(data.get("bot") or "leader")
+                    res = await MANAGER.set_pair_solo_mode(pid, enabled, bot_key)
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
+                return
+            if method == "POST" and act == "reset-worker":
+                try:
+                    data = json.loads(body.decode("utf-8") or "{}") if body else {}
+                    res = await MANAGER.reset_pair_worker(pid, hard_wipe=bool(data.get("hard_wipe", False)))
+                    await send_json(writer, res if is_admin else sanitize_for_client(res))
+                except Exception as exc:
+                    await send_json(writer, {"ok": False, "error": scrub_sensitive_text(str(exc)) if not is_admin else str(exc)}, status=400)
+                return
             if method == "PUT" and act == "trusted":
                 try:
                     data = json.loads(body.decode("utf-8") or "{}")
